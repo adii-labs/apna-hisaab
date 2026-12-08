@@ -11,9 +11,8 @@ import com.merakharch.app.data.ThemeMode
 val TealPrimary = Color(0xFF0F766E)
 val TealDark = Color(0xFF14B8A6)
 val IncomeGreen = Color(0xFF16A34A)
-val IncomeGreenDark = Color(0xFF4ADE80)
 val ExpenseRed = Color(0xFFDC2626)
-val ExpenseRedDark = Color(0xFFF87171)
+val TransferBlue = Color(0xFF0284C7)
 val WarningAmber = Color(0xFFD97706)
 
 private val LightColors = lightColorScheme(
@@ -21,7 +20,7 @@ private val LightColors = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = Color(0xFFCCFBF1),
     onPrimaryContainer = Color(0xFF042F2E),
-    secondary = Color(0xFF0284C7),
+    secondary = TransferBlue,
     onSecondary = Color.White,
     background = Color(0xFFF6F8FA),
     onBackground = Color(0xFF0F172A),
@@ -45,7 +44,7 @@ private val DarkColors = darkColorScheme(
     onSurface = Color(0xFFF1F5F9),
     surfaceVariant = Color(0xFF1E293B),
     onSurfaceVariant = Color(0xFF94A3B8),
-    error = ExpenseRedDark
+    error = Color(0xFFF87171)
 )
 
 @Composable

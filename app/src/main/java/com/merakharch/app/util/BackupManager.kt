@@ -1,43 +1,109 @@
 package com.merakharch.app.util
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
-import androidx.documentfile.provider.DocumentFile
-import com.merakharch.app.data.PaymentMode
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.merakharch.app.data.SourceEntity
 import com.merakharch.app.data.TransactionEntity
 import com.merakharch.app.data.TxType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStreamReader
 
 data class RestoreResult(
     val success: Boolean,
+    val sources: List<SourceEntity> = emptyList(),
     val transactions: List<TransactionEntity> = emptyList(),
     val monthlyBudget: Double = 0.0,
     val message: String = ""
 )
 
 object BackupManager {
-    const val BACKUP_FILE_NAME = "mera_kharch_auto_backup.json"
+    const val AUTO_BACKUP_FILE = "mera_kharch_auto_backup.json"
+    private const val SUBFOLDER = "MeraKharch"
 
-    fun writeAutoBackup(
+    /**
+     * Automatically writes backup to the fixed folder: Documents/MeraKharch/mera_kharch_auto_backup.json
+     * No folder picker needed. Survives app uninstall.
+     */
+    fun writeFixedAutoBackup(
         context: Context,
-        treeUriString: String,
+        sources: List<SourceEntity>,
         transactions: List<TransactionEntity>,
         monthlyBudget: Double
     ): Boolean {
-        if (treeUriString.isBlank()) return false
+        val json = buildBackupJson(sources, transactions, monthlyBudget)
         return try {
-            val treeUri = Uri.parse(treeUriString)
-            val dir = DocumentFile.fromTreeUri(context, treeUri) ?: return false
-            if (!dir.canWrite()) return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val collection = MediaStore.Files.getContentUri("external")
+                val relPath = "${Environment.DIRECTORY_DOCUMENTS}/$SUBFOLDER/"
 
-            val existing = dir.findFile(BACKUP_FILE_NAME)
-            val targetFile = existing ?: dir.createFile("application/json", BACKUP_FILE_NAME) ?: return false
+                // Find existing auto backup owned by this app
+                var existingUri: Uri? = null
+                val projection = arrayOf(MediaStore.MediaColumns._ID)
+                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+                val args = arrayOf(AUTO_BACKUP_FILE, relPath)
 
-            val json = buildBackupJson(transactions, monthlyBudget)
-            context.contentResolver.openOutputStream(targetFile.uri, "wt")?.use { out ->
+                resolver.query(collection, projection, selection, args, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val id = cursor.getLong(0)
+                        existingUri = ContentUris.withAppendedId(collection, id)
+                    }
+                }
+
+                val targetUri = existingUri ?: run {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, AUTO_BACKUP_FILE)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                    }
+                    resolver.insert(collection, values)
+                } ?: return false
+
+                resolver.openOutputStream(targetUri, "wt")?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                } ?: return false
+                true
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+                    SUBFOLDER
+                ).apply { mkdirs() }
+                val file = File(dir, AUTO_BACKUP_FILE)
+                FileOutputStream(file, false).use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Manual "Export separate backup" button handler
+     */
+    fun exportToUri(
+        context: Context,
+        targetUri: Uri,
+        sources: List<SourceEntity>,
+        transactions: List<TransactionEntity>,
+        monthlyBudget: Double
+    ): Boolean {
+        return try {
+            val json = buildBackupJson(sources, transactions, monthlyBudget)
+            context.contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
                 out.flush()
             } ?: return false
@@ -47,18 +113,9 @@ object BackupManager {
         }
     }
 
-    fun restoreFromTreeUri(context: Context, treeUri: Uri): RestoreResult {
-        return try {
-            val dir = DocumentFile.fromTreeUri(context, treeUri)
-                ?: return RestoreResult(false, message = "फोल्डर नहीं खुल सका।")
-            val file = dir.findFile(BACKUP_FILE_NAME)
-                ?: return RestoreResult(false, message = "इस फोल्डर में बैकअप फाइल ($BACKUP_FILE_NAME) नहीं मिली।")
-            restoreFromFileUri(context, file.uri)
-        } catch (e: Exception) {
-            RestoreResult(false, message = "रीस्टोर में समस्या: ${e.localizedMessage ?: "अज्ञात त्रुटि"}")
-        }
-    }
-
+    /**
+     * Manual "Import / Replace backup" button handler (supports both v2 and v1 backup files)
+     */
     fun restoreFromFileUri(context: Context, fileUri: Uri): RestoreResult {
         return try {
             val content = context.contentResolver.openInputStream(fileUri)?.use { input ->
@@ -67,62 +124,105 @@ object BackupManager {
 
             val root = JSONObject(content)
             val budget = root.optDouble("monthlyBudget", 0.0)
-            val arr = root.optJSONArray("transactions") ?: JSONArray()
-            val list = mutableListOf<TransactionEntity>()
 
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                list.add(
+            val sourcesList = mutableListOf<SourceEntity>()
+            val srcArr = root.optJSONArray("sources")
+            if (srcArr != null) {
+                for (i in 0 until srcArr.length()) {
+                    val o = srcArr.getJSONObject(i)
+                    sourcesList.add(
+                        SourceEntity(
+                            id = o.optLong("id", (i + 1).toLong()),
+                            name = o.optString("name", "बैंक"),
+                            openingBalance = o.optDouble("openingBalance", 0.0),
+                            iconKey = o.optString("iconKey", "BANK"),
+                            colorHex = o.optLong("colorHex", 0xFF0F766E),
+                            createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+
+            val txList = mutableListOf<TransactionEntity>()
+            val txArr = root.optJSONArray("transactions") ?: JSONArray()
+            for (i in 0 until txArr.length()) {
+                val o = txArr.getJSONObject(i)
+                val toIdRaw = if (o.has("toSourceId") && !o.isNull("toSourceId")) o.optLong("toSourceId") else null
+                txList.add(
                     TransactionEntity(
-                        id = 0L, // Let Room assign clean IDs on restore
-                        type = obj.optString("type", TxType.EXPENSE),
-                        amount = obj.optDouble("amount", 0.0),
-                        title = obj.optString("title", ""),
-                        category = obj.optString("category", "अन्य"),
-                        paymentMode = obj.optString("paymentMode", PaymentMode.BANK_UPI),
-                        dateMillis = obj.optLong("dateMillis", System.currentTimeMillis()),
-                        note = obj.optString("note", ""),
-                        createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        id = 0L,
+                        type = o.optString("type", TxType.EXPENSE),
+                        amount = o.optDouble("amount", 0.0),
+                        title = o.optString("title", ""),
+                        category = o.optString("category", "अन्य"),
+                        sourceId = o.optLong("sourceId", sourcesList.firstOrNull()?.id ?: 0L),
+                        sourceName = o.optString("sourceName", o.optString("paymentMode", "सोर्स")),
+                        toSourceId = toIdRaw,
+                        toSourceName = o.optString("toSourceName", ""),
+                        dateMillis = o.optLong("dateMillis", System.currentTimeMillis()),
+                        note = o.optString("note", ""),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
                     )
                 )
             }
 
             RestoreResult(
                 success = true,
-                transactions = list,
+                sources = sourcesList,
+                transactions = txList,
                 monthlyBudget = budget,
-                message = "${list.size} एंट्री सफलतापूर्वक रीस्टोर हो गईं।"
+                message = "${sourcesList.size} सोर्स और ${txList.size} एंट्री सफलतापूर्वक रीस्टोर हो गईं।"
             )
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             RestoreResult(false, message = "गलत या खराब बैकअप फाइल।")
         }
     }
 
     private fun buildBackupJson(
+        sources: List<SourceEntity>,
         transactions: List<TransactionEntity>,
         monthlyBudget: Double
     ): String {
-        val arr = JSONArray()
-        for (tx in transactions) {
-            val obj = JSONObject().apply {
-                put("type", tx.type)
-                put("amount", tx.amount)
-                put("title", tx.title)
-                put("category", tx.category)
-                put("paymentMode", tx.paymentMode)
-                put("dateMillis", tx.dateMillis)
-                put("note", tx.note)
-                put("createdAt", tx.createdAt)
-            }
-            arr.put(obj)
+        val srcArr = JSONArray()
+        for (s in sources) {
+            srcArr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("name", s.name)
+                    put("openingBalance", s.openingBalance)
+                    put("iconKey", s.iconKey)
+                    put("colorHex", s.colorHex)
+                    put("createdAt", s.createdAt)
+                }
+            )
         }
-        val root = JSONObject().apply {
+
+        val txArr = JSONArray()
+        for (tx in transactions) {
+            txArr.put(
+                JSONObject().apply {
+                    put("type", tx.type)
+                    put("amount", tx.amount)
+                    put("title", tx.title)
+                    put("category", tx.category)
+                    put("sourceId", tx.sourceId)
+                    put("sourceName", tx.sourceName)
+                    if (tx.toSourceId != null) put("toSourceId", tx.toSourceId)
+                    put("toSourceName", tx.toSourceName)
+                    put("dateMillis", tx.dateMillis)
+                    put("note", tx.note)
+                    put("createdAt", tx.createdAt)
+                }
+            )
+        }
+
+        return JSONObject().apply {
             put("app", "MeraKharch")
-            put("version", 1)
+            put("version", 2)
             put("backedUpAt", System.currentTimeMillis())
             put("monthlyBudget", monthlyBudget)
-            put("transactions", arr)
-        }
-        return root.toString(2)
+            put("sources", srcArr)
+            put("transactions", txArr)
+        }.toString(2)
     }
 }

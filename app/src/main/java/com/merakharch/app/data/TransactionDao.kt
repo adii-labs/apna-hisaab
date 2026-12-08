@@ -10,6 +10,29 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TransactionDao {
+    // Sources
+    @Query("SELECT * FROM sources ORDER BY createdAt ASC")
+    fun observeSources(): Flow<List<SourceEntity>>
+
+    @Query("SELECT * FROM sources ORDER BY createdAt ASC")
+    suspend fun getSourcesOnce(): List<SourceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSource(source: SourceEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSources(sources: List<SourceEntity>)
+
+    @Update
+    suspend fun updateSource(source: SourceEntity)
+
+    @Delete
+    suspend fun deleteSource(source: SourceEntity)
+
+    @Query("DELETE FROM sources")
+    suspend fun deleteAllSources()
+
+    // Transactions
     @Query("SELECT * FROM transactions ORDER BY dateMillis DESC, createdAt DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
@@ -31,7 +54,7 @@ interface TransactionDao {
     @Query("DELETE FROM transactions")
     suspend fun deleteAll()
 
-    // Pending SMS suggestions
+    // Pending SMS
     @Query("SELECT * FROM pending_sms ORDER BY receivedAt DESC")
     fun observePendingSms(): Flow<List<PendingSmsEntity>>
 
@@ -40,7 +63,4 @@ interface TransactionDao {
 
     @Delete
     suspend fun deletePendingSms(sms: PendingSmsEntity)
-
-    @Query("DELETE FROM pending_sms")
-    suspend fun clearAllPendingSms()
 }

@@ -29,13 +29,14 @@ class SmsReceiver : BroadcastReceiver() {
                 val settings = SettingsStore(context).getSettingsOnce()
                 if (!settings.smsAutoReadEnabled) return@launch
 
-                val parsed = SmsParser.parse(fullBody) ?: return@launch
+                val parsed = SmsParser.parse(sender, fullBody) ?: return@launch
                 val dao = AppDatabase.getInstance(context).transactionDao()
                 dao.insertPendingSms(
                     PendingSmsEntity(
                         type = parsed.type,
                         amount = parsed.amount,
                         sender = sender,
+                        detectedBankKey = parsed.detectedBankKey,
                         snippet = parsed.snippet,
                         receivedAt = System.currentTimeMillis()
                     )

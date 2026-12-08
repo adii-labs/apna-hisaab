@@ -7,9 +7,10 @@ import androidx.room.PrimaryKey
 data class PendingSmsEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
-    val type: String, // TxType.INCOME or TxType.EXPENSE
+    val type: String, // INCOME or EXPENSE
     val amount: Double,
     val sender: String,
+    val detectedBankKey: String = "", // e.g., SBI, UBI, BOB, HDFC, PNB, ICICI, GRAMIN, UPI
     val snippet: String,
     val receivedAt: Long = System.currentTimeMillis()
 )

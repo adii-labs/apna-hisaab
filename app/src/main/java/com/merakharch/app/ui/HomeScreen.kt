@@ -15,18 +15,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,25 +52,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.merakharch.app.data.PaymentMode
 import com.merakharch.app.data.PendingSmsEntity
+import com.merakharch.app.data.SourceEntity
 import com.merakharch.app.data.TransactionEntity
 import com.merakharch.app.data.TxType
 import com.merakharch.app.ui.theme.ExpenseRed
 import com.merakharch.app.ui.theme.IncomeGreen
+import com.merakharch.app.ui.theme.TransferBlue
 import com.merakharch.app.ui.theme.WarningAmber
 import com.merakharch.app.util.Formatters
 import com.merakharch.app.viewmodel.BalanceSummary
+import com.merakharch.app.viewmodel.SourceWithBalance
 
 @Composable
 fun HomeScreen(
     summary: BalanceSummary,
+    sourcesWithBalance: List<SourceWithBalance>,
     monthlyBudget: Double,
     recentTransactions: List<TransactionEntity>,
     pendingSmsList: List<PendingSmsEntity>,
-    onAddClick: (String) -> Unit,
+    findMatchingSource: (PendingSmsEntity) -> SourceEntity?,
+    onAddSourceClick: () -> Unit,
+    onEditSourceClick: (SourceEntity) -> Unit,
+    onSourceCardClick: (SourceEntity) -> Unit,
+    onAddTransactionClick: (String) -> Unit,
     onTransactionClick: (TransactionEntity) -> Unit,
-    onConfirmSms: (PendingSmsEntity) -> Unit,
+    onConfirmSms: (PendingSmsEntity, SourceEntity) -> Unit,
     onDismissSms: (PendingSmsEntity) -> Unit,
     onSeeAllClick: () -> Unit
 ) {
@@ -76,12 +86,12 @@ fun HomeScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Hero Balance Card
+        // 1. Hero Total Balance Card
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -96,7 +106,7 @@ fun HomeScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Column {
                             Text(
-                                text = "कुल बचा हुआ बैलेंस",
+                                text = "कुल बैलेंस (${sourcesWithBalance.size} सोर्स)",
                                 color = Color.White.copy(alpha = 0.85f),
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -108,26 +118,6 @@ fun HomeScreen(
                             )
                         }
 
-                        // Cash vs Bank/UPI Split
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            WalletPill(
-                                label = "बैंक / UPI",
-                                amount = summary.bankBalance,
-                                icon = Icons.Default.AccountBalance,
-                                modifier = Modifier.weight(1f)
-                            )
-                            WalletPill(
-                                label = "नकद (Cash)",
-                                amount = summary.cashBalance,
-                                icon = Icons.Default.Payments,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        // Total Income & Total Expense
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -178,47 +168,182 @@ fun HomeScreen(
             }
         }
 
-        // 2. Quick Action Buttons (+ पैसा आया / - खर्च किया)
+        // 2. Custom Sources Section (Groww-style Horizontal Cards or Empty State Onboarding)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = { onAddClick(TxType.INCOME) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = IncomeGreen,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("पैसा आया", fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = { onAddClick(TxType.EXPENSE) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ExpenseRed,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(Icons.Default.Remove, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("खर्च किया", fontWeight = FontWeight.Bold)
+                Text(
+                    text = "मेरे सोर्स (बैंक / नकद)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = onAddSourceClick) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("सोर्स जोड़ें")
                 }
             }
         }
 
-        // 3. Monthly Budget Progress Card (if budget > 0)
+        if (sourcesWithBalance.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(38.dp)
+                        )
+                        Text(
+                            text = "अपना पहला सोर्स जोड़ें",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "जैसे: SBI, Union Bank, Bank of Baroda, ग्रामीण बैंक या जेब में नकद — और उसका शुरुआती बैलेंस डालें।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = onAddSourceClick,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("पहला सोर्स बनाएं")
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(end = 4.dp)
+                ) {
+                    items(sourcesWithBalance, key = { it.source.id }) { swb ->
+                        Surface(
+                            modifier = Modifier
+                                .width(156.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onSourceCardClick(swb.source) },
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 1.dp
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SourceBadge(
+                                        iconKey = swb.source.iconKey,
+                                        colorHex = swb.source.colorHex,
+                                        name = swb.source.name,
+                                        size = 34.dp
+                                    )
+                                    IconButton(
+                                        onClick = { onEditSourceClick(swb.source) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = "बदलें",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = swb.source.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = Formatters.formatRupee(swb.currentBalance),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (swb.currentBalance < 0) ExpenseRed else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Three Quick Action Buttons (+ आया | - खर्च | ⇄ ट्रांसफर)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { onAddTransactionClick(TxType.INCOME) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = IncomeGreen, contentColor = Color.White)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("आया", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+
+                Button(
+                    onClick = { onAddTransactionClick(TxType.EXPENSE) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed, contentColor = Color.White)
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("खर्च", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+
+                OutlinedButton(
+                    onClick = { onAddTransactionClick(TxType.TRANSFER) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("ट्रांसफर", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+        }
+
+        // 4. Monthly Budget Warning (if set)
         if (monthlyBudget > 0.0) {
             item {
                 val ratio = (summary.currentMonthExpense / monthlyBudget).toFloat()
@@ -258,11 +383,7 @@ fun HomeScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                 }
-                                Text(
-                                    "मासिक बजट",
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.titleSmall
-                                )
+                                Text("मासिक बजट", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
                             }
                             Text(
                                 "${Formatters.formatRupee(summary.currentMonthExpense)} / ${Formatters.formatRupee(monthlyBudget)}",
@@ -290,7 +411,7 @@ fun HomeScreen(
             }
         }
 
-        // 4. Pending Bank/UPI SMS Auto-Read Suggestions
+        // 5. Auto-Matched Pending Bank/UPI SMS Cards
         if (pendingSmsList.isNotEmpty()) {
             item {
                 Text(
@@ -302,11 +423,12 @@ fun HomeScreen(
             }
             items(pendingSmsList, key = { "sms_${it.id}" }) { sms ->
                 val isInc = sms.type == TxType.INCOME
+                val matchedSource = findMatchingSource(sms)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
                     )
                 ) {
                     Column(
@@ -327,7 +449,7 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "${if (isInc) "पैसा आया" else "खर्च"}: ${Formatters.formatRupee(sms.amount)}",
+                                    text = "${if (isInc) "आया" else "खर्च"}: ${Formatters.formatRupee(sms.amount)}",
                                     fontWeight = FontWeight.Bold,
                                     color = if (isInc) IncomeGreen else ExpenseRed
                                 )
@@ -348,14 +470,27 @@ fun HomeScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Text(
+                                text = if (matchedSource != null) "ऑटो सोर्स: ${matchedSource.name}" else "पहले सोर्स जोड़ें",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                             Button(
-                                onClick = { onConfirmSms(sms) },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                onClick = {
+                                    if (matchedSource != null) {
+                                        onConfirmSms(sms, matchedSource)
+                                    } else {
+                                        onAddSourceClick()
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("हिसाब में जोड़ें")
+                                Text(if (matchedSource != null) "जोड़ें" else "सोर्स बनाएं")
                             }
                         }
                     }
@@ -363,7 +498,7 @@ fun HomeScreen(
             }
         }
 
-        // 5. Recent Transactions Header
+        // 6. Recent Transactions
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -390,24 +525,12 @@ fun HomeScreen(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "अभी कोई एंट्री नहीं है",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "ऊपर 'पैसा आया' या 'खर्च किया' बटन से अपना हिसाब शुरू करें।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "अभी कोई लेन-देन नहीं है। ऊपर 'आया', 'खर्च' या 'ट्रांसफर' से शुरुआत करें।",
+                        modifier = Modifier.padding(20.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         } else {
@@ -419,42 +542,21 @@ fun HomeScreen(
 }
 
 @Composable
-private fun WalletPill(
-    label: String,
-    amount: Double,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.14f))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Column {
-            Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
-            Text(
-                Formatters.formatRupee(amount),
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 fun TransactionRowItem(
     tx: TransactionEntity,
     onClick: () -> Unit
 ) {
-    val isInc = tx.type == TxType.INCOME
-    val accent = if (isInc) IncomeGreen else ExpenseRed
+    val (accent, icon, prefix) = when (tx.type) {
+        TxType.INCOME -> Triple(IncomeGreen, Icons.Default.ArrowDownward, "+")
+        TxType.TRANSFER -> Triple(TransferBlue, Icons.Default.SwapHoriz, "⇄ ")
+        else -> Triple(ExpenseRed, Icons.Default.ArrowUpward, "-")
+    }
+
+    val subInfo = if (tx.type == TxType.TRANSFER) {
+        "${tx.sourceName} → ${tx.toSourceName} • ${Formatters.formatDate(tx.dateMillis)}"
+    } else {
+        "${tx.sourceName} • ${tx.category} • ${Formatters.formatDate(tx.dateMillis)}"
+    }
 
     Surface(
         modifier = Modifier
@@ -473,13 +575,13 @@ fun TransactionRowItem(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (isInc) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                    imageVector = icon,
                     contentDescription = null,
                     tint = accent,
                     modifier = Modifier.size(20.dp)
@@ -496,9 +598,8 @@ fun TransactionRowItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val modeStr = if (tx.paymentMode == PaymentMode.CASH) "नकद" else "बैंक/UPI"
                 Text(
-                    text = "${tx.category} • $modeStr • ${Formatters.formatDate(tx.dateMillis)}",
+                    text = subInfo,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -509,7 +610,7 @@ fun TransactionRowItem(
             Spacer(modifier = Modifier.width(8.dp))
 
             Text(
-                text = (if (isInc) "+" else "-") + Formatters.formatRupee(tx.amount),
+                text = prefix + Formatters.formatRupee(tx.amount),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = accent

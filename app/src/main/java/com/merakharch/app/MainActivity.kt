@@ -28,7 +28,6 @@ class MainActivity : FragmentActivity() {
 
             var unlockedThisSession by rememberSaveable { mutableStateOf(false) }
 
-            // If user turns off App Lock in Settings, keep unlocked
             LaunchedEffect(settings.appLockEnabled) {
                 if (!settings.appLockEnabled) {
                     unlockedThisSession = true
@@ -36,13 +35,13 @@ class MainActivity : FragmentActivity() {
             }
 
             val shouldShowLock = settings.appLockEnabled &&
-                settings.appPin.length == 4 &&
+                settings.appPasscode.length >= 2 &&
                 !unlockedThisSession
 
             MeraKharchTheme(themeMode = settings.themeMode) {
                 if (shouldShowLock) {
                     LockScreen(
-                        expectedPin = settings.appPin,
+                        expectedPasscode = settings.appPasscode,
                         biometricEnabled = settings.biometricEnabled,
                         onUnlocked = { unlockedThisSession = true }
                     )

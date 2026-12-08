@@ -2,24 +2,32 @@ package com.merakharch.app.ui
 
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,20 +41,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 
 @Composable
 fun LockScreen(
-    expectedPin: String,
+    expectedPasscode: String,
     biometricEnabled: Boolean,
     onUnlocked: () -> Unit
 ) {
     val context = LocalContext.current
-    var enteredPin by remember { mutableStateOf("") }
+    var entered by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf("") }
+
+    fun verify() {
+        if (entered == expectedPasscode) {
+            onUnlocked()
+        } else {
+            errorText = "गलत पासवर्ड / PIN, फिर से कोशिश करें"
+            entered = ""
+        }
+    }
 
     fun launchBiometric() {
         val activity = context as? FragmentActivity ?: return
@@ -62,8 +82,8 @@ fun LockScreen(
         )
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("मेरा खर्च अनलॉक करें")
-            .setSubtitle("अपना फिंगरप्रिंट या फेस लॉक उपयोग करें")
-            .setNegativeButtonText("PIN उपयोग करें")
+            .setSubtitle("फिंगरप्रिंट या फेस अनलॉक उपयोग करें")
+            .setNegativeButtonText("पासवर्ड उपयोग करें")
             .build()
         prompt.authenticate(info)
     }
@@ -81,13 +101,14 @@ fun LockScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
+                .padding(28.dp)
+                .imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(68.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
@@ -96,7 +117,7 @@ fun LockScreen(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(34.dp)
                 )
             }
 
@@ -108,113 +129,64 @@ fun LockScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "आगे बढ़ने के लिए 4 अंकों का PIN दर्ज करें",
+                text = "आगे बढ़ने के लिए अपना PIN या पासवर्ड डालें",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // 4 PIN dots
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                repeat(4) { index ->
-                    val filled = index < enteredPin.length
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (filled) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.background
-                            )
-                            .border(
-                                width = 2.dp,
-                                color = if (errorText.isNotEmpty()) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.primary,
-                                shape = CircleShape
-                            )
-                    )
-                }
+            OutlinedTextField(
+                value = entered,
+                onValueChange = {
+                    entered = it
+                    errorText = ""
+                },
+                label = { Text("PIN या पासवर्ड") },
+                singleLine = true,
+                isError = errorText.isNotEmpty(),
+                supportingText = if (errorText.isNotEmpty()) {
+                    { Text(errorText) }
+                } else null,
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showPassword = !showPassword }) {
+                        Icon(
+                            imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = "दिखाएं/छिपाएं"
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { verify() }),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Button(
+                onClick = { verify() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("अनलॉक करें", fontWeight = FontWeight.Bold)
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = errorText,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.height(20.dp)
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            val rows = listOf(
-                listOf("1", "2", "3"),
-                listOf("4", "5", "6"),
-                listOf("7", "8", "9"),
-                listOf(if (biometricEnabled) "BIO" else "", "0", "DEL")
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                rows.forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                        row.forEach { key ->
-                            if (key.isEmpty()) {
-                                Spacer(modifier = Modifier.size(72.dp))
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(72.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surface)
-                                        .clickable {
-                                            errorText = ""
-                                            when (key) {
-                                                "BIO" -> launchBiometric()
-                                                "DEL" -> {
-                                                    if (enteredPin.isNotEmpty()) {
-                                                        enteredPin = enteredPin.dropLast(1)
-                                                    }
-                                                }
-                                                else -> {
-                                                    if (enteredPin.length < 4) {
-                                                        enteredPin += key
-                                                        if (enteredPin.length == 4) {
-                                                            if (enteredPin == expectedPin) {
-                                                                onUnlocked()
-                                                            } else {
-                                                                errorText = "गलत PIN, फिर से कोशिश करें"
-                                                                enteredPin = ""
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    when (key) {
-                                        "BIO" -> Icon(
-                                            imageVector = Icons.Default.Fingerprint,
-                                            contentDescription = "फिंगरप्रिंट",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(30.dp)
-                                        )
-                                        "DEL" -> Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.Backspace,
-                                            contentDescription = "मिटाएं",
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        else -> Text(
-                                            text = key,
-                                            fontSize = 24.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+            if (biometricEnabled) {
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = { launchBiometric() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.Fingerprint, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("फिंगरप्रिंट से खोलें")
                 }
             }
         }

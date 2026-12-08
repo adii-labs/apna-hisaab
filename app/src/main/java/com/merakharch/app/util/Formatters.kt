@@ -10,6 +10,11 @@ import java.util.Locale
 object Formatters {
     private val indianLocale = Locale("en", "IN")
 
+    private val hindiMonths = listOf(
+        "जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून",
+        "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"
+    )
+
     fun formatRupee(amount: Double): String {
         val absVal = kotlin.math.abs(amount)
         val nf = NumberFormat.getNumberInstance(indianLocale) as DecimalFormat
@@ -34,18 +39,26 @@ object Formatters {
         return sdf.format(Date(millis))
     }
 
-    fun isInCurrentMonth(millis: Long): Boolean {
-        val now = Calendar.getInstance()
-        val target = Calendar.getInstance().apply { timeInMillis = millis }
-        return now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-            now.get(Calendar.MONTH) == target.get(Calendar.MONTH)
+    fun formatMonthYear(year: Int, monthZeroBased: Int): String {
+        val name = hindiMonths.getOrElse(monthZeroBased) { "" }
+        return "$name $year"
     }
 
-    fun isInLastMonth(millis: Long): Boolean {
-        val lastMonth = Calendar.getInstance().apply { add(Calendar.MONTH, -1) }
-        val target = Calendar.getInstance().apply { timeInMillis = millis }
-        return lastMonth.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-            lastMonth.get(Calendar.MONTH) == target.get(Calendar.MONTH)
+    fun isSameMonth(millis: Long, year: Int, monthZeroBased: Int): Boolean {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        return cal.get(Calendar.YEAR) == year && cal.get(Calendar.MONTH) == monthZeroBased
+    }
+
+    fun isSameDay(millis1: Long, millis2: Long): Boolean {
+        val c1 = Calendar.getInstance().apply { timeInMillis = millis1 }
+        val c2 = Calendar.getInstance().apply { timeInMillis = millis2 }
+        return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
+            c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
+    }
+
+    fun isInCurrentMonth(millis: Long): Boolean {
+        val now = Calendar.getInstance()
+        return isSameMonth(millis, now.get(Calendar.YEAR), now.get(Calendar.MONTH))
     }
 
     val expenseCategories = listOf(

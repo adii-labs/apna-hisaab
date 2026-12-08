@@ -1,14 +1,13 @@
 package com.merakharch.app.viewmodel
 
 import android.app.Application
-import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.merakharch.app.data.AppDatabase
-import com.merakharch.app.data.PaymentMode
 import com.merakharch.app.data.PendingSmsEntity
 import com.merakharch.app.data.SettingsStore
+import com.merakharch.app.data.SourceEntity
 import com.merakharch.app.data.ThemeMode
 import com.merakharch.app.data.TransactionEntity
 import com.merakharch.app.data.TxType
@@ -20,16 +19,19 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+data class SourceWithBalance(
+    val source: SourceEntity,
+    val currentBalance: Double
+)
+
 data class BalanceSummary(
+    val totalBalance: Double = 0.0,
     val totalIncome: Double = 0.0,
     val totalExpense: Double = 0.0,
-    val totalBalance: Double = 0.0,
-    val cashBalance: Double = 0.0,
-    val bankBalance: Double = 0.0,
     val currentMonthExpense: Double = 0.0
 )
 
@@ -41,6 +43,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages = _messages.asSharedFlow()
 
+    val sources: StateFlow<List<SourceEntity>> = dao.observeSources()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val transactions: StateFlow<List<TransactionEntity>> = dao.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -50,36 +55,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<UserSettings> = settingsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
 
-    val summary: StateFlow<BalanceSummary> = transactions.map { list ->
-        var totalInc = 0.0
-        var totalExp = 0.0
-        var cashBal = 0.0
-        var bankBal = 0.0
-        var monthExp = 0.0
+    val sourcesWithBalance: StateFlow<List<SourceWithBalance>> =
+        combine(sources, transactions) { srcList, txList ->
+            srcList.map { src ->
+                var bal = src.openingBalance
+                for (tx in txList) {
+                    when (tx.type) {
+                        TxType.INCOME -> if (tx.sourceId == src.id) bal += tx.amount
+                        TxType.EXPENSE -> if (tx.sourceId == src.id) bal -= tx.amount
+                        TxType.TRANSFER -> {
+                            if (tx.sourceId == src.id) bal -= tx.amount
+                            if (tx.toSourceId == src.id) bal += tx.amount
+                        }
+                    }
+                }
+                SourceWithBalance(source = src, currentBalance = bal)
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-        for (tx in list) {
-            val isInc = tx.type == TxType.INCOME
-            if (isInc) {
-                totalInc += tx.amount
-                if (tx.paymentMode == PaymentMode.CASH) cashBal += tx.amount else bankBal += tx.amount
-            } else {
-                totalExp += tx.amount
-                if (tx.paymentMode == PaymentMode.CASH) cashBal -= tx.amount else bankBal -= tx.amount
-                if (Formatters.isInCurrentMonth(tx.dateMillis)) {
-                    monthExp += tx.amount
+    val summary: StateFlow<BalanceSummary> =
+        combine(sourcesWithBalance, transactions) { swb, txList ->
+            val totalBal = swb.sumOf { it.currentBalance }
+            var totalInc = 0.0
+            var totalExp = 0.0
+            var monthExp = 0.0
+
+            // Transfers are intentionally excluded from income and expense totals
+            for (tx in txList) {
+                if (tx.type == TxType.INCOME) {
+                    totalInc += tx.amount
+                } else if (tx.type == TxType.EXPENSE) {
+                    totalExp += tx.amount
+                    if (Formatters.isInCurrentMonth(tx.dateMillis)) {
+                        monthExp += tx.amount
+                    }
                 }
             }
-        }
 
-        BalanceSummary(
-            totalIncome = totalInc,
-            totalExpense = totalExp,
-            totalBalance = totalInc - totalExp,
-            cashBalance = cashBal,
-            bankBalance = bankBal,
-            currentMonthExpense = monthExp
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BalanceSummary())
+            BalanceSummary(
+                totalBalance = totalBal,
+                totalIncome = totalInc,
+                totalExpense = totalExp,
+                currentMonthExpense = monthExp
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BalanceSummary())
+
+    fun saveSource(source: SourceEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (source.id == 0L) {
+                dao.insertSource(source)
+                _messages.tryEmit("'${source.name}' सोर्स जुड़ गया!")
+            } else {
+                dao.updateSource(source)
+                _messages.tryEmit("'${source.name}' अपडेट हो गया।")
+            }
+            performFixedAutoBackup()
+        }
+    }
+
+    fun deleteSource(source: SourceEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteSource(source)
+            performFixedAutoBackup()
+            _messages.tryEmit("'${source.name}' हटा दिया गया (पुरानी एंट्री सुरक्षित हैं)।")
+        }
+    }
 
     fun saveTransaction(tx: TransactionEntity) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -88,34 +128,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 dao.update(tx)
             }
-            performAutoBackupQuietly()
+            performFixedAutoBackup()
         }
     }
 
     fun deleteTransaction(tx: TransactionEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.delete(tx)
-            performAutoBackupQuietly()
+            performFixedAutoBackup()
             _messages.tryEmit("एंट्री हटा दी गई।")
         }
     }
 
-    fun confirmPendingSms(sms: PendingSmsEntity) {
+    fun findBestMatchingSource(sms: PendingSmsEntity, srcList: List<SourceEntity>): SourceEntity? {
+        if (srcList.isEmpty()) return null
+        if (sms.detectedBankKey.isNotBlank() && sms.detectedBankKey != "BANK") {
+            val exactKey = srcList.firstOrNull { it.iconKey.equals(sms.detectedBankKey, ignoreCase = true) }
+            if (exactKey != null) return exactKey
+        }
+        val senderLower = sms.sender.lowercase()
+        val byName = srcList.firstOrNull { src ->
+            val token = src.name.lowercase().split(" ").firstOrNull().orEmpty()
+            token.length >= 3 && (senderLower.contains(token) || sms.snippet.lowercase().contains(token))
+        }
+        if (byName != null) return byName
+        return srcList.firstOrNull { it.iconKey != "CASH" } ?: srcList.first()
+    }
+
+    fun confirmPendingSms(sms: PendingSmsEntity, targetSource: SourceEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             val isInc = sms.type == TxType.INCOME
             val tx = TransactionEntity(
                 type = sms.type,
                 amount = sms.amount,
-                title = if (isInc) "बैंक/UPI से प्राप्त (${sms.sender})" else "बैंक/UPI खर्च (${sms.sender})",
+                title = if (isInc) "${targetSource.name} में पैसा आया" else "${targetSource.name} से खर्च",
                 category = if (isInc) "पैसा मिला" else "अन्य",
-                paymentMode = PaymentMode.BANK_UPI,
+                sourceId = targetSource.id,
+                sourceName = targetSource.name,
                 dateMillis = sms.receivedAt,
                 note = sms.snippet
             )
             dao.insert(tx)
             dao.deletePendingSms(sms)
-            performAutoBackupQuietly()
-            _messages.tryEmit("SMS एंट्री हिसाब में जुड़ गई।")
+            performFixedAutoBackup()
+            _messages.tryEmit("'${targetSource.name}' में SMS एंट्री जुड़ गई।")
         }
     }
 
@@ -134,14 +190,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setMonthlyBudget(amount: Double) {
         viewModelScope.launch(Dispatchers.IO) {
             settingsStore.setMonthlyBudget(amount)
-            performAutoBackupQuietly()
+            performFixedAutoBackup()
             _messages.tryEmit(if (amount > 0) "मासिक बजट सेट हो गया।" else "मासिक बजट हटा दिया गया।")
         }
     }
 
-    fun setAppLock(enabled: Boolean, pin: String? = null) {
+    fun setAppLock(enabled: Boolean, passcode: String? = null) {
         viewModelScope.launch(Dispatchers.IO) {
-            settingsStore.setAppLock(enabled, pin)
+            settingsStore.setAppLock(enabled, passcode)
             if (!enabled) {
                 settingsStore.setBiometricEnabled(false)
             }
@@ -162,83 +218,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun onBackupFolderSelected(uri: Uri) {
+    fun exportSeparateBackup(targetUri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
-            try {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                ctx.contentResolver.takePersistableUriPermission(uri, flags)
-            } catch (_: SecurityException) {
-                // Ignore if system already persisted or provider doesn't support persistable
-            }
-            settingsStore.setBackupTreeUri(uri.toString())
-            val ok = performAutoBackupQuietly()
-            if (ok) {
-                _messages.tryEmit("ऑटो-बैकअप फोल्डर सेट हो गया और बैकअप सेव हो गया!")
-            } else {
-                _messages.tryEmit("फोल्डर सेलेक्ट हुआ, लेकिन बैकअप लिखने की अनुमति नहीं मिली।")
-            }
+            val ok = BackupManager.exportToUri(
+                context = ctx,
+                targetUri = targetUri,
+                sources = dao.getSourcesOnce(),
+                transactions = dao.getAllOnce(),
+                monthlyBudget = settingsStore.getSettingsOnce().monthlyBudget
+            )
+            _messages.tryEmit(if (ok) "अलग बैकअप फाइल सेव हो गई!" else "बैकअप सेव करने में समस्या आई।")
         }
     }
 
-    fun triggerManualBackup() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val uriStr = settingsStore.getSettingsOnce().backupTreeUri
-            if (uriStr.isBlank()) {
-                _messages.tryEmit("कृपया पहले बैकअप फोल्डर चुनें।")
-                return@launch
-            }
-            val ok = performAutoBackupQuietly()
-            _messages.tryEmit(if (ok) "बैकअप सफलतापूर्वक सेव हो गया!" else "बैकअप फेल हुआ, फोल्डर दोबारा चुनें।")
-        }
-    }
-
-    fun restoreFromFile(fileUri: Uri) {
+    fun restoreFromFileReplace(fileUri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
             val result = BackupManager.restoreFromFileUri(ctx, fileUri)
-            applyRestoreResult(result.success, result.transactions, result.monthlyBudget, result.message)
-        }
-    }
-
-    fun restoreFromFolder(treeUri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val ctx = getApplication<Application>()
-            val result = BackupManager.restoreFromTreeUri(ctx, treeUri)
-            applyRestoreResult(result.success, result.transactions, result.monthlyBudget, result.message)
-        }
-    }
-
-    private suspend fun applyRestoreResult(
-        success: Boolean,
-        items: List<TransactionEntity>,
-        budget: Double,
-        message: String
-    ) {
-        if (success) {
-            dao.deleteAll()
-            dao.insertAll(items)
-            if (budget > 0.0) {
-                settingsStore.setMonthlyBudget(budget)
+            if (result.success) {
+                dao.deleteAll()
+                dao.deleteAllSources()
+                if (result.sources.isNotEmpty()) {
+                    dao.insertSources(result.sources)
+                }
+                if (result.transactions.isNotEmpty()) {
+                    dao.insertAll(result.transactions)
+                }
+                settingsStore.setMonthlyBudget(result.monthlyBudget)
+                performFixedAutoBackup()
             }
+            _messages.tryEmit(result.message)
         }
-        _messages.tryEmit(message)
     }
 
-    private suspend fun performAutoBackupQuietly(): Boolean {
+    private suspend fun performFixedAutoBackup() {
         val ctx = getApplication<Application>()
-        val currentSettings = settingsStore.getSettingsOnce()
-        if (currentSettings.backupTreeUri.isBlank()) return false
-        val allTx = dao.getAllOnce()
-        val ok = BackupManager.writeAutoBackup(
+        val ok = BackupManager.writeFixedAutoBackup(
             context = ctx,
-            treeUriString = currentSettings.backupTreeUri,
-            transactions = allTx,
-            monthlyBudget = currentSettings.monthlyBudget
+            sources = dao.getSourcesOnce(),
+            transactions = dao.getAllOnce(),
+            monthlyBudget = settingsStore.getSettingsOnce().monthlyBudget
         )
         if (ok) {
             settingsStore.setLastBackupTime(System.currentTimeMillis())
         }
-        return ok
     }
 }

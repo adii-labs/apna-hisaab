@@ -23,10 +23,9 @@ data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val monthlyBudget: Double = 0.0,
     val appLockEnabled: Boolean = false,
-    val appPin: String = "",
+    val appPasscode: String = "", // Flexible: any length, digits or letters
     val biometricEnabled: Boolean = false,
     val smsAutoReadEnabled: Boolean = false,
-    val backupTreeUri: String = "",
     val lastBackupTime: Long = 0L
 )
 
@@ -36,10 +35,9 @@ class SettingsStore(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val MONTHLY_BUDGET = doublePreferencesKey("monthly_budget")
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
-        val APP_PIN = stringPreferencesKey("app_pin")
+        val APP_PASSCODE = stringPreferencesKey("app_passcode")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val SMS_AUTO_READ = booleanPreferencesKey("sms_auto_read")
-        val BACKUP_TREE_URI = stringPreferencesKey("backup_tree_uri")
         val LAST_BACKUP_TIME = longPreferencesKey("last_backup_time")
     }
 
@@ -53,10 +51,9 @@ class SettingsStore(private val context: Context) {
             themeMode = mode,
             monthlyBudget = prefs[Keys.MONTHLY_BUDGET] ?: 0.0,
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
-            appPin = prefs[Keys.APP_PIN] ?: "",
+            appPasscode = prefs[Keys.APP_PASSCODE] ?: "",
             biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
             smsAutoReadEnabled = prefs[Keys.SMS_AUTO_READ] ?: false,
-            backupTreeUri = prefs[Keys.BACKUP_TREE_URI] ?: "",
             lastBackupTime = prefs[Keys.LAST_BACKUP_TIME] ?: 0L
         )
     }
@@ -71,11 +68,11 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.MONTHLY_BUDGET] = amount.coerceAtLeast(0.0) }
     }
 
-    suspend fun setAppLock(enabled: Boolean, pin: String? = null) {
+    suspend fun setAppLock(enabled: Boolean, passcode: String? = null) {
         context.dataStore.edit { prefs ->
             prefs[Keys.APP_LOCK_ENABLED] = enabled
-            if (pin != null) {
-                prefs[Keys.APP_PIN] = pin
+            if (passcode != null) {
+                prefs[Keys.APP_PASSCODE] = passcode
             }
         }
     }
@@ -86,10 +83,6 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSmsAutoReadEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SMS_AUTO_READ] = enabled }
-    }
-
-    suspend fun setBackupTreeUri(uriString: String) {
-        context.dataStore.edit { it[Keys.BACKUP_TREE_URI] = uriString }
     }
 
     suspend fun setLastBackupTime(timeMillis: Long) {

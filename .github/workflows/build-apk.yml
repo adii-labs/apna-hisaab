@@ -26,20 +26,11 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
+      - name: Build Installable APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Build Release APK (Unsigned, R8 Shrunk)
-        run: gradle assembleRelease --stacktrace
-
-      - name: Upload Debug APK
+      - name: Upload MeraKharch APK
         uses: actions/upload-artifact@v4
         with:
-          name: MeraKharch-Debug-APK
+          name: MeraKharch-APK
           path: app/build/outputs/apk/debug/*.apk
-
-      - name: Upload Release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: MeraKharch-Release-Unsigned-APK
-          path: app/build/outputs/apk/release/*.apk

@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
-import com.merakharch.app.data.PaymentMode
 import com.merakharch.app.data.TransactionEntity
 import com.merakharch.app.data.TxType
 import java.io.File
@@ -58,13 +57,13 @@ object PdfReportGenerator {
         }
         val headerTextPaint = Paint().apply {
             color = Color.WHITE
-            textSize = 10f
+            textSize = 9.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val rowTextPaint = Paint().apply {
             color = Color.parseColor("#1F2937")
-            textSize = 9.5f
+            textSize = 9f
             isAntiAlias = true
         }
         val incomePaint = Paint(rowTextPaint).apply {
@@ -77,16 +76,21 @@ object PdfReportGenerator {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
         }
+        val transferPaint = Paint(rowTextPaint).apply {
+            color = Color.parseColor("#0369A1")
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+        }
         val dividerPaint = Paint().apply {
             color = Color.parseColor("#E5E7EB")
             strokeWidth = 0.8f
         }
 
+        // Transfers do NOT count as income or expense
         val totalIncome = transactions.filter { it.type == TxType.INCOME }.sumOf { it.amount }
         val totalExpense = transactions.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
-        val balance = totalIncome - totalExpense
+        val net = totalIncome - totalExpense
 
-        // Header
         canvas.drawText("मेरा खर्च - हिसाब रिपोर्ट", margin, y, titlePaint)
         y += 18f
         canvas.drawText(
@@ -97,7 +101,6 @@ object PdfReportGenerator {
         )
         y += 16f
 
-        // Summary box
         val boxBottom = y + 52f
         canvas.drawRoundRect(margin, y, pageWidth - margin, boxBottom, 8f, 8f, boxBgPaint)
         canvas.drawRoundRect(margin, y, pageWidth - margin, boxBottom, 8f, 8f, boxBorderPaint)
@@ -117,18 +120,18 @@ object PdfReportGenerator {
         valP.color = Color.parseColor("#B91C1C")
         canvas.drawText(Formatters.formatRupee(totalExpense), margin + colW + 12f, y + 38f, valP)
 
-        canvas.drawText("बचा बैलेंस", margin + 2 * colW + 12f, y + 18f, labelP)
+        canvas.drawText("नेट बचत", margin + 2 * colW + 12f, y + 18f, labelP)
         valP.color = Color.parseColor("#0F766E")
-        canvas.drawText(Formatters.formatRupee(balance), margin + 2 * colW + 12f, y + 38f, valP)
+        canvas.drawText(Formatters.formatRupee(net), margin + 2 * colW + 12f, y + 38f, valP)
 
         y = boxBottom + 18f
 
         fun drawTableHeader() {
             canvas.drawRect(margin, y, pageWidth - margin, y + 22f, headerBgPaint)
             canvas.drawText("तारीख", margin + 6f, y + 15f, headerTextPaint)
-            canvas.drawText("विवरण / श्रेणी", margin + 74f, y + 15f, headerTextPaint)
-            canvas.drawText("माध्यम", margin + 320f, y + 15f, headerTextPaint)
-            canvas.drawText("प्रकार", margin + 390f, y + 15f, headerTextPaint)
+            canvas.drawText("विवरण / श्रेणी", margin + 66f, y + 15f, headerTextPaint)
+            canvas.drawText("सोर्स", margin + 280f, y + 15f, headerTextPaint)
+            canvas.drawText("प्रकार", margin + 402f, y + 15f, headerTextPaint)
             val rightHeader = Paint(headerTextPaint).apply { textAlign = Paint.Align.RIGHT }
             canvas.drawText("राशि", pageWidth - margin - 6f, y + 15f, rightHeader)
             y += 28f
@@ -151,20 +154,28 @@ object PdfReportGenerator {
             val dateStr = Formatters.formatShortDate(tx.dateMillis)
             val titleText = buildString {
                 append(tx.title.ifBlank { tx.category })
-                if (tx.title.isNotBlank() && tx.category.isNotBlank()) {
+                if (tx.type != TxType.TRANSFER && tx.title.isNotBlank() && tx.category.isNotBlank()) {
                     append(" (${tx.category})")
                 }
-            }.take(36)
-            val modeText = if (tx.paymentMode == PaymentMode.CASH) "नकद" else "बैंक/UPI"
-            val isInc = tx.type == TxType.INCOME
-            val typeText = if (isInc) "आया" else "खर्च"
-            val amtText = (if (isInc) "+" else "-") + Formatters.formatRupee(tx.amount)
+            }.take(30)
+
+            val sourceText = if (tx.type == TxType.TRANSFER) {
+                "${tx.sourceName} → ${tx.toSourceName}".take(20)
+            } else {
+                tx.sourceName.take(20)
+            }
+
+            val (typeText, amtText, amtPaint) = when (tx.type) {
+                TxType.INCOME -> Triple("आया", "+${Formatters.formatRupee(tx.amount)}", incomePaint)
+                TxType.TRANSFER -> Triple("ट्रांसफर", "⇄ ${Formatters.formatRupee(tx.amount)}", transferPaint)
+                else -> Triple("खर्च", "-${Formatters.formatRupee(tx.amount)}", expensePaint)
+            }
 
             canvas.drawText(dateStr, margin + 6f, y, rowTextPaint)
-            canvas.drawText(titleText, margin + 74f, y, rowTextPaint)
-            canvas.drawText(modeText, margin + 320f, y, rowTextPaint)
-            canvas.drawText(typeText, margin + 390f, y, rowTextPaint)
-            canvas.drawText(amtText, pageWidth - margin - 6f, y, if (isInc) incomePaint else expensePaint)
+            canvas.drawText(titleText, margin + 66f, y, rowTextPaint)
+            canvas.drawText(sourceText, margin + 280f, y, rowTextPaint)
+            canvas.drawText(typeText, margin + 402f, y, rowTextPaint)
+            canvas.drawText(amtText, pageWidth - margin - 6f, y, amtPaint)
 
             y += 7f
             canvas.drawLine(margin, y, pageWidth - margin, y, dividerPaint)
