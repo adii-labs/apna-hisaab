@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.merakharch.app.data.SourceEntity
 import com.merakharch.app.ui.theme.ExpenseRed
+import com.merakharch.app.util.LocalStrings
 import com.merakharch.app.util.SourcePresets
 
 @Composable
@@ -41,6 +43,7 @@ fun AddEditSourceDialog(
     onSave: (SourceEntity) -> Unit,
     onDelete: ((SourceEntity) -> Unit)? = null
 ) {
+    val s = LocalStrings.current
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var balanceText by remember {
         mutableStateOf(
@@ -57,6 +60,7 @@ fun AddEditSourceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -65,11 +69,11 @@ fun AddEditSourceDialog(
                 SourceBadge(
                     iconKey = detectedIcon,
                     colorHex = detectedColor,
-                    name = name.ifBlank { "बैंक" },
-                    size = 36.dp
+                    name = name.ifBlank { "Bank" },
+                    size = 38.dp
                 )
                 Text(
-                    text = if (existing == null) "नया सोर्स जोड़ें" else "सोर्स बदलें",
+                    text = if (existing == null) s.newSourceTitle else s.editSourceTitle,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -78,7 +82,7 @@ fun AddEditSourceDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (existing == null) {
                     Text(
-                        text = "पॉपुलर सुझाव (या खुद नाम लिखें):",
+                        text = s.popularSuggestions,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -107,13 +111,11 @@ fun AddEditSourceDialog(
                         name = it
                         nameError = false
                     },
-                    label = { Text("सोर्स का नाम") },
-                    placeholder = { Text("जैसे: Union Bank, SBI, जेब में नकद") },
+                    label = { Text(s.sourceNameLabel) },
+                    placeholder = { Text(s.sourceNamePlaceholder) },
                     isError = nameError,
-                    supportingText = if (nameError) {
-                        { Text("कृपया सोर्स का नाम लिखें") }
-                    } else null,
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -121,14 +123,13 @@ fun AddEditSourceDialog(
                     value = balanceText,
                     onValueChange = { input ->
                         val cleaned = input.filter { it.isDigit() || it == '.' }
-                        if (cleaned.count { it == '.' } <= 1) {
-                            balanceText = cleaned
-                        }
+                        if (cleaned.count { it == '.' } <= 1) balanceText = cleaned
                     },
-                    label = { Text("इसमें अभी कितना पैसा है (₹)") },
-                    placeholder = { Text("जैसे: 5000 (खाली = ₹0)") },
+                    label = { Text(s.openingBalanceLabel) },
+                    placeholder = { Text(s.openingBalancePlaceholder) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -143,7 +144,7 @@ fun AddEditSourceDialog(
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("यह सोर्स हटाएं")
+                        Text(s.deleteSource)
                     }
                 }
             }
@@ -171,13 +172,11 @@ fun AddEditSourceDialog(
                     onDismiss()
                 }
             ) {
-                Text(if (existing == null) "जोड़ें" else "सेव करें", fontWeight = FontWeight.Bold)
+                Text(if (existing == null) s.addBtn else s.save, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("रद्द करें")
-            }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         }
     )
 }

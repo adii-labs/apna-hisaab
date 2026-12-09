@@ -26,40 +26,40 @@ fun SourceBadge(
     iconKey: String,
     colorHex: Long,
     name: String,
-    size: Dp = 38.dp
+    size: Dp = 40.dp
 ) {
-    val bgColor = Color(colorHex)
+    val brandColor = Color(colorHex)
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(bgColor.copy(alpha = 0.16f)),
+            .background(brandColor),
         contentAlignment = Alignment.Center
     ) {
         when (iconKey) {
             "CASH" -> Icon(
                 imageVector = Icons.Default.Payments,
                 contentDescription = null,
-                tint = bgColor,
+                tint = Color.White,
                 modifier = Modifier.size(size * 0.54f)
             )
             "UPI" -> Icon(
                 imageVector = Icons.Default.QrCode2,
                 contentDescription = null,
-                tint = bgColor,
+                tint = Color.White,
                 modifier = Modifier.size(size * 0.54f)
             )
             "BANK" -> Icon(
                 imageVector = Icons.Default.AccountBalance,
                 contentDescription = null,
-                tint = bgColor,
+                tint = Color.White,
                 modifier = Modifier.size(size * 0.52f)
             )
             else -> {
                 val badge = SourcePresets.badgeTextFor(iconKey, name)
                 Text(
                     text = badge,
-                    color = bgColor,
+                    color = Color.White,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = if (badge.length <= 2) 12.sp else if (badge.length == 3) 10.sp else 8.5.sp,
                     maxLines = 1

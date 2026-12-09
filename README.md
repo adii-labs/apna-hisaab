@@ -1,13 +1,12 @@
-# मेरा खर्च v2.0 (MeraKharch)
+# MeraKharch v3.0 (मेरा खर्च)
 
-100% ऑफलाइन, हल्का और Groww-स्टाइल मल्टी-सोर्स हिंदी Personal Expense Android App (Kotlin + Jetpack Compose + Room).
+Public-ready, 100% offline, bilingual (**English & हिन्दी**) Personal Finance & Multi-Source Expense Tracker for Android.
 
-## v2.0 में नए और मुख्य फीचर्स
-- **कस्टम सोर्स (Multiple Sources):** शुरुआत में कोई फिक्स सोर्स नहीं — अपनी मर्ज़ी से SBI, Union Bank, Bank of Baroda, HDFC, ग्रामीण बैंक, जेब में नकद, UPI आदि जोड़ें और शुरुआती बैलेंस डालें। नाम के हिसाब से ऑटो बैंक आइकन और कलर बैज लग जाता है।
-- **सेल्फ-ट्रांसफर (⇄):** एक सोर्स से दूसरे सोर्स में पैसा ट्रांसफर करें — बैलेंस अपडेट होगा लेकिन इसे खर्च या कमाई में नहीं गिना जाएगा।
-- **महीना और खास दिन का फ़िल्टर:** हिसाब टैब में कोई भी महीना या कैलेंडर से कोई भी 1 दिन चुनकर पूरा हिसाब देखें, साथ में श्रेणी-वार खर्च की रंगीन पट्टी (Category Breakdown Bar) और PDF रिपोर्ट।
-- **फ्लेक्सिबल ऐप लॉक:** 4 अंकों की बंदिश नहीं — कितने भी अंक या अक्षर वाला पासवर्ड/PIN + फिंगरप्रिंट अनलॉक।
-- **क्लीन सेटिंग्स और आइकन थीम:** सिस्टम, सूरज (डे) और चाँद (नाइट) आइकन वाला स्विच।
-- **फिक्स ऑटो-बैकअप (`Documents/MeraKharch`):** बिना फोल्डर चुने ऑटो-बैकअप + अलग बैकअप सेव करने और पुराना हटाकर दूसरा बैकअप डालने के 2 साफ बटन।
-- **स्मार्ट SMS ऑटो-रीड:** SMS में बैंक का नाम पहचानकर ऐप खुद सही सोर्स चुन लेती है।
-- **1 ही APK (GitHub Actions):** `.github/workflows/build-apk.yml` सीधे एक ही इंस्टॉल होने वाला `MeraKharch-APK` बनाता है।
+## Highlights
+- **Professional Fintech UI:** Royal Blue Hero Balance Card with custom 3D Wallet icon, tinted Income/Expense stat cards, compact vertical source cards, colored circular category icons, and crisp Dark & Light themes.
+- **First-Open Language Selector:** Prompts user to pick **English** or **हिन्दी** on first launch (changeable anytime in Settings).
+- **Custom Sources & Self-Transfers:** Add unlimited bank/cash/UPI sources with smart bank badges and transfer between sources without inflating expenses.
+- **Reliable Built-In PIN Lock:** In-app numeric PIN keypad (4–6 digits) + optional Fingerprint unlock, race-free on cold start.
+- **Month/Day Filters, Category Breakdown & Bilingual PDF Export.**
+- **Fixed Auto-Backup (`Documents/MeraKharch`)** + Manual Export & Replace-Restore.
+- **Single-APK GitHub Actions Build:** Outputs one ready-to-install `MeraKharch-APK`.

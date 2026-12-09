@@ -15,7 +15,8 @@ object PdfReportGenerator {
     fun generateReport(
         context: Context,
         transactions: List<TransactionEntity>,
-        filterLabel: String
+        filterLabel: String,
+        isHindi: Boolean
     ): File {
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
         val outFile = File(reportsDir, "MeraKharch_Report_${System.currentTimeMillis()}.pdf")
@@ -31,28 +32,29 @@ object PdfReportGenerator {
         var canvas = page.canvas
         var y = 48f
 
+        val brandBlue = Color.parseColor("#0B5FFF")
         val titlePaint = Paint().apply {
-            color = Color.parseColor("#0F766E")
+            color = brandBlue
             textSize = 20f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val subtitlePaint = Paint().apply {
             color = Color.DKGRAY
-            textSize = 10.5f
+            textSize = 10f
             isAntiAlias = true
         }
         val boxBgPaint = Paint().apply {
-            color = Color.parseColor("#F0FDFA")
+            color = Color.parseColor("#EFF6FF")
             style = Paint.Style.FILL
         }
         val boxBorderPaint = Paint().apply {
-            color = Color.parseColor("#99F6E4")
+            color = Color.parseColor("#BFDBFE")
             style = Paint.Style.STROKE
             strokeWidth = 1f
         }
         val headerBgPaint = Paint().apply {
-            color = Color.parseColor("#0F766E")
+            color = brandBlue
             style = Paint.Style.FILL
         }
         val headerTextPaint = Paint().apply {
@@ -62,7 +64,7 @@ object PdfReportGenerator {
             isAntiAlias = true
         }
         val rowTextPaint = Paint().apply {
-            color = Color.parseColor("#1F2937")
+            color = Color.parseColor("#111827")
             textSize = 9f
             isAntiAlias = true
         }
@@ -72,12 +74,12 @@ object PdfReportGenerator {
             textAlign = Paint.Align.RIGHT
         }
         val expensePaint = Paint(rowTextPaint).apply {
-            color = Color.parseColor("#B91C1C")
+            color = Color.parseColor("#DC2626")
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
         }
         val transferPaint = Paint(rowTextPaint).apply {
-            color = Color.parseColor("#0369A1")
+            color = Color.parseColor("#1D4ED8")
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
         }
@@ -86,18 +88,19 @@ object PdfReportGenerator {
             strokeWidth = 0.8f
         }
 
-        // Transfers do NOT count as income or expense
         val totalIncome = transactions.filter { it.type == TxType.INCOME }.sumOf { it.amount }
         val totalExpense = transactions.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
         val net = totalIncome - totalExpense
 
-        canvas.drawText("मेरा खर्च - हिसाब रिपोर्ट", margin, y, titlePaint)
+        canvas.drawText(
+            if (isHindi) "मेरा खर्च - हिसाब रिपोर्ट" else "MeraKharch - Financial Report",
+            margin, y, titlePaint
+        )
         y += 18f
         canvas.drawText(
-            "फ़िल्टर: $filterLabel   |   रिपोर्ट तारीख: ${Formatters.formatDate(System.currentTimeMillis())}",
-            margin,
-            y,
-            subtitlePaint
+            if (isHindi) "फ़िल्टर: $filterLabel   |   तारीख: ${Formatters.formatDate(System.currentTimeMillis())}"
+            else "Filter: $filterLabel   |   Generated: ${Formatters.formatDate(System.currentTimeMillis())}",
+            margin, y, subtitlePaint
         )
         y += 16f
 
@@ -112,28 +115,28 @@ object PdfReportGenerator {
         }
         val colW = (pageWidth - 2 * margin) / 3f
 
-        canvas.drawText("कुल आया", margin + 12f, y + 18f, labelP)
+        canvas.drawText(if (isHindi) "कुल आया" else "Total Income", margin + 12f, y + 18f, labelP)
         valP.color = Color.parseColor("#15803D")
         canvas.drawText(Formatters.formatRupee(totalIncome), margin + 12f, y + 38f, valP)
 
-        canvas.drawText("कुल खर्च", margin + colW + 12f, y + 18f, labelP)
-        valP.color = Color.parseColor("#B91C1C")
+        canvas.drawText(if (isHindi) "कुल खर्च" else "Total Expense", margin + colW + 12f, y + 18f, labelP)
+        valP.color = Color.parseColor("#DC2626")
         canvas.drawText(Formatters.formatRupee(totalExpense), margin + colW + 12f, y + 38f, valP)
 
-        canvas.drawText("नेट बचत", margin + 2 * colW + 12f, y + 18f, labelP)
-        valP.color = Color.parseColor("#0F766E")
+        canvas.drawText(if (isHindi) "नेट बचत" else "Net Savings", margin + 2 * colW + 12f, y + 18f, labelP)
+        valP.color = brandBlue
         canvas.drawText(Formatters.formatRupee(net), margin + 2 * colW + 12f, y + 38f, valP)
 
         y = boxBottom + 18f
 
         fun drawTableHeader() {
             canvas.drawRect(margin, y, pageWidth - margin, y + 22f, headerBgPaint)
-            canvas.drawText("तारीख", margin + 6f, y + 15f, headerTextPaint)
-            canvas.drawText("विवरण / श्रेणी", margin + 66f, y + 15f, headerTextPaint)
-            canvas.drawText("सोर्स", margin + 280f, y + 15f, headerTextPaint)
-            canvas.drawText("प्रकार", margin + 402f, y + 15f, headerTextPaint)
+            canvas.drawText(if (isHindi) "तारीख" else "Date", margin + 6f, y + 15f, headerTextPaint)
+            canvas.drawText(if (isHindi) "विवरण / श्रेणी" else "Title / Category", margin + 66f, y + 15f, headerTextPaint)
+            canvas.drawText(if (isHindi) "सोर्स" else "Source", margin + 280f, y + 15f, headerTextPaint)
+            canvas.drawText(if (isHindi) "प्रकार" else "Type", margin + 402f, y + 15f, headerTextPaint)
             val rightHeader = Paint(headerTextPaint).apply { textAlign = Paint.Align.RIGHT }
-            canvas.drawText("राशि", pageWidth - margin - 6f, y + 15f, rightHeader)
+            canvas.drawText(if (isHindi) "राशि" else "Amount", pageWidth - margin - 6f, y + 15f, rightHeader)
             y += 28f
         }
 
@@ -141,7 +144,7 @@ object PdfReportGenerator {
 
         for (tx in transactions) {
             if (y > pageHeight - 54f) {
-                canvas.drawText("पृष्ठ $pageNum", pageWidth - margin - 40f, pageHeight - 20f, subtitlePaint)
+                canvas.drawText(if (isHindi) "पृष्ठ $pageNum" else "Page $pageNum", pageWidth - margin - 40f, pageHeight - 20f, subtitlePaint)
                 pdf.finishPage(page)
                 pageNum++
                 pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create()
@@ -152,10 +155,11 @@ object PdfReportGenerator {
             }
 
             val dateStr = Formatters.formatShortDate(tx.dateMillis)
+            val catLabel = Formatters.categoryMetaFor(tx.category).label(isHindi)
             val titleText = buildString {
-                append(tx.title.ifBlank { tx.category })
-                if (tx.type != TxType.TRANSFER && tx.title.isNotBlank() && tx.category.isNotBlank()) {
-                    append(" (${tx.category})")
+                append(tx.title.ifBlank { catLabel })
+                if (tx.type != TxType.TRANSFER && tx.title.isNotBlank()) {
+                    append(" ($catLabel)")
                 }
             }.take(30)
 
@@ -166,9 +170,9 @@ object PdfReportGenerator {
             }
 
             val (typeText, amtText, amtPaint) = when (tx.type) {
-                TxType.INCOME -> Triple("आया", "+${Formatters.formatRupee(tx.amount)}", incomePaint)
-                TxType.TRANSFER -> Triple("ट्रांसफर", "⇄ ${Formatters.formatRupee(tx.amount)}", transferPaint)
-                else -> Triple("खर्च", "-${Formatters.formatRupee(tx.amount)}", expensePaint)
+                TxType.INCOME -> Triple(if (isHindi) "आया" else "Income", "+${Formatters.formatRupee(tx.amount)}", incomePaint)
+                TxType.TRANSFER -> Triple(if (isHindi) "ट्रांसफर" else "Transfer", "⇄ ${Formatters.formatRupee(tx.amount)}", transferPaint)
+                else -> Triple(if (isHindi) "खर्च" else "Expense", "-${Formatters.formatRupee(tx.amount)}", expensePaint)
             }
 
             canvas.drawText(dateStr, margin + 6f, y, rowTextPaint)
@@ -182,7 +186,7 @@ object PdfReportGenerator {
             y += 16f
         }
 
-        canvas.drawText("पृष्ठ $pageNum", pageWidth - margin - 40f, pageHeight - 20f, subtitlePaint)
+        canvas.drawText(if (isHindi) "पृष्ठ $pageNum" else "Page $pageNum", pageWidth - margin - 40f, pageHeight - 20f, subtitlePaint)
         pdf.finishPage(page)
 
         FileOutputStream(outFile).use { fos ->

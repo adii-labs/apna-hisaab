@@ -8,42 +8,51 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.merakharch.app.data.ThemeMode
 
-val TealPrimary = Color(0xFF0F766E)
-val TealDark = Color(0xFF14B8A6)
-val IncomeGreen = Color(0xFF16A34A)
-val ExpenseRed = Color(0xFFDC2626)
-val TransferBlue = Color(0xFF0284C7)
-val WarningAmber = Color(0xFFD97706)
+val BrandBlue = Color(0xFF1A6BFF)
+val BrandBlueDeep = Color(0xFF0047CC)
+val IncomeGreen = Color(0xFF18B852)
+val ExpenseRed = Color(0xFFEE4444)
+val TransferBlue = Color(0xFF1A73E8)
+val WarningAmber = Color(0xFFF59E0B)
+
+// Tinted surface helpers matching the fintech UI mockups
+val DarkBg = Color(0xFF0D111A)
+val DarkCard = Color(0xFF161C28)
+val DarkCardElevated = Color(0xFF1E2636)
+val LightBg = Color(0xFFF4F7FB)
+val LightCard = Color(0xFFFFFFFF)
 
 private val LightColors = lightColorScheme(
-    primary = TealPrimary,
+    primary = BrandBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFCCFBF1),
-    onPrimaryContainer = Color(0xFF042F2E),
+    primaryContainer = Color(0xFFDBEAFE),
+    onPrimaryContainer = Color(0xFF0C2D6B),
     secondary = TransferBlue,
     onSecondary = Color.White,
-    background = Color(0xFFF6F8FA),
+    background = LightBg,
     onBackground = Color(0xFF0F172A),
-    surface = Color.White,
+    surface = LightCard,
     onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE2E8F0),
-    onSurfaceVariant = Color(0xFF475569),
+    surfaceVariant = Color(0xFFE5ECF6),
+    onSurfaceVariant = Color(0xFF5A677D),
+    outline = Color(0xFFD5DFEE),
     error = ExpenseRed
 )
 
 private val DarkColors = darkColorScheme(
-    primary = TealDark,
-    onPrimary = Color(0xFF042F2E),
-    primaryContainer = Color(0xFF115E59),
-    onPrimaryContainer = Color(0xFFCCFBF1),
-    secondary = Color(0xFF38BDF8),
+    primary = BrandBlue,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF172C54),
+    onPrimaryContainer = Color(0xFFBFDBFE),
+    secondary = Color(0xFF60A5FA),
     onSecondary = Color(0xFF082F49),
-    background = Color(0xFF0B1117),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF131B24),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF1E293B),
+    background = DarkBg,
+    onBackground = Color(0xFFF8FAFC),
+    surface = DarkCard,
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = DarkCardElevated,
     onSurfaceVariant = Color(0xFF94A3B8),
+    outline = Color(0xFF283347),
     error = Color(0xFFF87171)
 )
 

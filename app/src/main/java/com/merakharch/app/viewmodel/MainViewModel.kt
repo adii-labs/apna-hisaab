@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.merakharch.app.data.AppDatabase
+import com.merakharch.app.data.AppLang
 import com.merakharch.app.data.PendingSmsEntity
 import com.merakharch.app.data.SettingsStore
 import com.merakharch.app.data.SourceEntity
@@ -52,8 +53,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val pendingSmsList: StateFlow<List<PendingSmsEntity>> = dao.observePendingSms()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val settings: StateFlow<UserSettings> = settingsStore.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
+    // Null until DataStore loads so LockScreen and Language onboarding never race on cold start
+    val settings: StateFlow<UserSettings?> = settingsStore.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val sourcesWithBalance: StateFlow<List<SourceWithBalance>> =
         combine(sources, transactions) { srcList, txList ->
@@ -80,7 +82,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             var totalExp = 0.0
             var monthExp = 0.0
 
-            // Transfers are intentionally excluded from income and expense totals
             for (tx in txList) {
                 if (tx.type == TxType.INCOME) {
                     totalInc += tx.amount
@@ -100,14 +101,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BalanceSummary())
 
+    private fun isHindiNow(): Boolean = (settings.value?.appLang ?: AppLang.HI) == AppLang.HI
+
     fun saveSource(source: SourceEntity) {
         viewModelScope.launch(Dispatchers.IO) {
+            val hi = isHindiNow()
             if (source.id == 0L) {
                 dao.insertSource(source)
-                _messages.tryEmit("'${source.name}' सोर्स जुड़ गया!")
+                _messages.tryEmit(if (hi) "'${source.name}' जुड़ गया!" else "'${source.name}' added!")
             } else {
                 dao.updateSource(source)
-                _messages.tryEmit("'${source.name}' अपडेट हो गया।")
+                _messages.tryEmit(if (hi) "'${source.name}' अपडेट हो गया।" else "'${source.name}' updated.")
             }
             performFixedAutoBackup()
         }
@@ -117,17 +121,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.deleteSource(source)
             performFixedAutoBackup()
-            _messages.tryEmit("'${source.name}' हटा दिया गया (पुरानी एंट्री सुरक्षित हैं)।")
+            _messages.tryEmit(
+                if (isHindiNow()) "'${source.name}' हटा दिया गया।" else "'${source.name}' deleted."
+            )
         }
     }
 
     fun saveTransaction(tx: TransactionEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (tx.id == 0L) {
-                dao.insert(tx)
-            } else {
-                dao.update(tx)
-            }
+            if (tx.id == 0L) dao.insert(tx) else dao.update(tx)
             performFixedAutoBackup()
         }
     }
@@ -136,7 +138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.delete(tx)
             performFixedAutoBackup()
-            _messages.tryEmit("एंट्री हटा दी गई।")
+            _messages.tryEmit(if (isHindiNow()) "एंट्री हटा दी गई।" else "Transaction deleted.")
         }
     }
 
@@ -157,12 +159,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmPendingSms(sms: PendingSmsEntity, targetSource: SourceEntity) {
         viewModelScope.launch(Dispatchers.IO) {
+            val hi = isHindiNow()
             val isInc = sms.type == TxType.INCOME
             val tx = TransactionEntity(
                 type = sms.type,
                 amount = sms.amount,
-                title = if (isInc) "${targetSource.name} में पैसा आया" else "${targetSource.name} से खर्च",
-                category = if (isInc) "पैसा मिला" else "अन्य",
+                title = if (isInc) {
+                    if (hi) "${targetSource.name} में पैसा आया" else "Received in ${targetSource.name}"
+                } else {
+                    if (hi) "${targetSource.name} से खर्च" else "Spent from ${targetSource.name}"
+                },
+                category = if (isInc) "Received" else "Other",
                 sourceId = targetSource.id,
                 sourceName = targetSource.name,
                 dateMillis = sms.receivedAt,
@@ -171,7 +178,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             dao.insert(tx)
             dao.deletePendingSms(sms)
             performFixedAutoBackup()
-            _messages.tryEmit("'${targetSource.name}' में SMS एंट्री जुड़ गई।")
+            _messages.tryEmit(
+                if (hi) "'${targetSource.name}' में SMS जुड़ गया।" else "SMS added to '${targetSource.name}'."
+            )
         }
     }
 
@@ -187,11 +196,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setLanguage(lang: AppLang) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsStore.setLanguage(lang)
+        }
+    }
+
     fun setMonthlyBudget(amount: Double) {
         viewModelScope.launch(Dispatchers.IO) {
             settingsStore.setMonthlyBudget(amount)
             performFixedAutoBackup()
-            _messages.tryEmit(if (amount > 0) "मासिक बजट सेट हो गया।" else "मासिक बजट हटा दिया गया।")
+            val hi = isHindiNow()
+            _messages.tryEmit(
+                if (amount > 0) {
+                    if (hi) "मासिक बजट सेट हो गया।" else "Monthly budget updated."
+                } else {
+                    if (hi) "मासिक बजट हटा दिया गया।" else "Monthly budget cleared."
+                }
+            )
         }
     }
 
@@ -201,7 +223,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!enabled) {
                 settingsStore.setBiometricEnabled(false)
             }
-            _messages.tryEmit(if (enabled) "ऐप लॉक चालू हो गया।" else "ऐप लॉक बंद कर दिया गया।")
+            val hi = isHindiNow()
+            _messages.tryEmit(
+                if (enabled) {
+                    if (hi) "ऐप PIN लॉक चालू हो गया।" else "App PIN Lock enabled."
+                } else {
+                    if (hi) "ऐप लॉक बंद कर दिया गया।" else "App Lock disabled."
+                }
+            )
         }
     }
 
@@ -214,7 +243,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSmsAutoRead(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             settingsStore.setSmsAutoReadEnabled(enabled)
-            _messages.tryEmit(if (enabled) "SMS ऑटो-रीड चालू हो गया।" else "SMS ऑटो-रीड बंद कर दिया गया।")
+            val hi = isHindiNow()
+            _messages.tryEmit(
+                if (enabled) {
+                    if (hi) "SMS ऑटो-रीड चालू हो गया।" else "SMS Auto-Read enabled."
+                } else {
+                    if (hi) "SMS ऑटो-रीड बंद हो गया।" else "SMS Auto-Read disabled."
+                }
+            )
+        }
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsStore.setAutoBackupEnabled(enabled)
+            if (enabled) performFixedAutoBackup()
         }
     }
 
@@ -228,7 +271,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 transactions = dao.getAllOnce(),
                 monthlyBudget = settingsStore.getSettingsOnce().monthlyBudget
             )
-            _messages.tryEmit(if (ok) "अलग बैकअप फाइल सेव हो गई!" else "बैकअप सेव करने में समस्या आई।")
+            val hi = isHindiNow()
+            _messages.tryEmit(
+                if (ok) {
+                    if (hi) "बैकअप फाइल सेव हो गई!" else "Backup saved successfully!"
+                } else {
+                    if (hi) "बैकअप सेव करने में समस्या आई।" else "Failed to save backup."
+                }
+            )
         }
     }
 
@@ -239,26 +289,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (result.success) {
                 dao.deleteAll()
                 dao.deleteAllSources()
-                if (result.sources.isNotEmpty()) {
-                    dao.insertSources(result.sources)
-                }
-                if (result.transactions.isNotEmpty()) {
-                    dao.insertAll(result.transactions)
-                }
+                if (result.sources.isNotEmpty()) dao.insertSources(result.sources)
+                if (result.transactions.isNotEmpty()) dao.insertAll(result.transactions)
                 settingsStore.setMonthlyBudget(result.monthlyBudget)
                 performFixedAutoBackup()
             }
-            _messages.tryEmit(result.message)
+            val hi = isHindiNow()
+            _messages.tryEmit(
+                if (result.success) {
+                    if (hi) "${result.sources.size} सोर्स और ${result.transactions.size} एंट्री रीस्टोर हो गईं!"
+                    else "Restored ${result.sources.size} sources and ${result.transactions.size} entries!"
+                } else {
+                    if (hi) "गलत या खराब बैकअप फाइल।" else "Invalid backup file."
+                }
+            )
         }
     }
 
     private suspend fun performFixedAutoBackup() {
+        val current = settingsStore.getSettingsOnce()
+        if (!current.autoBackupEnabled) return
         val ctx = getApplication<Application>()
         val ok = BackupManager.writeFixedAutoBackup(
             context = ctx,
             sources = dao.getSourcesOnce(),
             transactions = dao.getAllOnce(),
-            monthlyBudget = settingsStore.getSettingsOnce().monthlyBudget
+            monthlyBudget = current.monthlyBudget
         )
         if (ok) {
             settingsStore.setLastBackupTime(System.currentTimeMillis())

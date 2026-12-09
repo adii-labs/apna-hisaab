@@ -19,13 +19,20 @@ enum class ThemeMode {
     SYSTEM, LIGHT, DARK
 }
 
+enum class AppLang {
+    EN, HI
+}
+
 data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val appLang: AppLang = AppLang.HI,
+    val languageSelected: Boolean = false,
     val monthlyBudget: Double = 0.0,
     val appLockEnabled: Boolean = false,
-    val appPasscode: String = "", // Flexible: any length, digits or letters
+    val appPasscode: String = "",
     val biometricEnabled: Boolean = false,
     val smsAutoReadEnabled: Boolean = false,
+    val autoBackupEnabled: Boolean = true,
     val lastBackupTime: Long = 0L
 )
 
@@ -33,11 +40,14 @@ class SettingsStore(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val APP_LANG = stringPreferencesKey("app_lang")
+        val LANG_SELECTED = booleanPreferencesKey("lang_selected")
         val MONTHLY_BUDGET = doublePreferencesKey("monthly_budget")
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val APP_PASSCODE = stringPreferencesKey("app_passcode")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val SMS_AUTO_READ = booleanPreferencesKey("sms_auto_read")
+        val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
         val LAST_BACKUP_TIME = longPreferencesKey("last_backup_time")
     }
 
@@ -47,13 +57,20 @@ class SettingsStore(private val context: Context) {
             ThemeMode.DARK.name -> ThemeMode.DARK
             else -> ThemeMode.SYSTEM
         }
+        val lang = when (prefs[Keys.APP_LANG]) {
+            AppLang.EN.name -> AppLang.EN
+            else -> AppLang.HI
+        }
         UserSettings(
             themeMode = mode,
+            appLang = lang,
+            languageSelected = prefs[Keys.LANG_SELECTED] ?: false,
             monthlyBudget = prefs[Keys.MONTHLY_BUDGET] ?: 0.0,
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
             appPasscode = prefs[Keys.APP_PASSCODE] ?: "",
             biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
             smsAutoReadEnabled = prefs[Keys.SMS_AUTO_READ] ?: false,
+            autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
             lastBackupTime = prefs[Keys.LAST_BACKUP_TIME] ?: 0L
         )
     }
@@ -62,6 +79,13 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setLanguage(lang: AppLang) {
+        context.dataStore.edit {
+            it[Keys.APP_LANG] = lang.name
+            it[Keys.LANG_SELECTED] = true
+        }
     }
 
     suspend fun setMonthlyBudget(amount: Double) {
@@ -83,6 +107,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSmsAutoReadEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SMS_AUTO_READ] = enabled }
+    }
+
+    suspend fun setAutoBackupEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_BACKUP_ENABLED] = enabled }
     }
 
     suspend fun setLastBackupTime(timeMillis: Long) {

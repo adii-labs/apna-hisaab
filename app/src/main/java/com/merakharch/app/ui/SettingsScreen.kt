@@ -10,7 +10,6 @@ import androidx.biometric.BiometricManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -32,19 +30,19 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Sms
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -64,29 +62,33 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.merakharch.app.data.AppLang
 import com.merakharch.app.data.ThemeMode
 import com.merakharch.app.data.UserSettings
+import com.merakharch.app.ui.theme.BrandBlue
 import com.merakharch.app.util.Formatters
+import com.merakharch.app.util.LocalStrings
 
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
     onThemeChange: (ThemeMode) -> Unit,
-    onBudgetSave: (Double) -> Unit,
+    onLanguageChange: (AppLang) -> Unit,
+    onOpenBudgetDialog: () -> Unit,
     onAppLockChange: (Boolean, String?) -> Unit,
     onBiometricChange: (Boolean) -> Unit,
     onSmsAutoReadChange: (Boolean) -> Unit,
+    onAutoBackupToggle: (Boolean) -> Unit,
     onExportSeparateBackup: (Uri) -> Unit,
     onRestoreBackupReplace: (Uri) -> Unit
 ) {
+    val s = LocalStrings.current
     val context = LocalContext.current
 
-    var showBudgetDialog by remember { mutableStateOf(false) }
-    var showPasscodeDialog by remember { mutableStateOf(false) }
+    var showPinSetup by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
     val canUseBiometric = remember(context) {
@@ -96,21 +98,18 @@ fun SettingsScreen(
         ) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
-    // Export separate backup file
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) onExportSeparateBackup(uri)
     }
 
-    // Pick backup file to replace & restore
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) pendingRestoreUri = uri
     }
 
-    // Runtime SMS permissions
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -119,126 +118,36 @@ fun SettingsScreen(
             onSmsAutoReadChange(true)
         } else {
             onSmsAutoReadChange(false)
-            Toast.makeText(context, "SMS अनुमति नहीं मिली।", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "SMS permission denied", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // Confirm Replace Restore Dialog
     if (pendingRestoreUri != null) {
         AlertDialog(
             onDismissRequest = { pendingRestoreUri = null },
-            title = { Text("बैकअप रीस्टोर करें?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("यह नया बैकअप आपके मौजूदा डेटा को हटाकर उसकी जगह ले लेगा। क्या आप आगे बढ़ना चाहते हैं?")
-            },
+            shape = RoundedCornerShape(20.dp),
+            title = { Text(s.restoreConfirmTitle, fontWeight = FontWeight.Bold) },
+            text = { Text(s.restoreConfirmMsg) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         pendingRestoreUri?.let { onRestoreBackupReplace(it) }
                         pendingRestoreUri = null
                     }
-                ) { Text("हाँ, रीस्टोर करें", fontWeight = FontWeight.Bold) }
+                ) { Text(s.restoreConfirmBtn, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingRestoreUri = null }) { Text("रद्द करें") }
+                TextButton(onClick = { pendingRestoreUri = null }) { Text(s.cancel) }
             }
         )
     }
 
-    // Budget Dialog
-    if (showBudgetDialog) {
-        var input by remember {
-            mutableStateOf(
-                if (settings.monthlyBudget > 0) settings.monthlyBudget.toLong().toString() else ""
-            )
-        }
-        AlertDialog(
-            onDismissRequest = { showBudgetDialog = false },
-            title = { Text("मासिक बजट सीमा", fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("सीमा (₹)") },
-                    placeholder = { Text("जैसे: 15000 (0 = हटाएं)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onBudgetSave(input.toDoubleOrNull() ?: 0.0)
-                        showBudgetDialog = false
-                    }
-                ) { Text("सेव करें", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBudgetDialog = false }) { Text("रद्द करें") }
-            }
-        )
-    }
-
-    // Flexible Passcode Dialog (any length, digits or letters)
-    if (showPasscodeDialog) {
-        var pass by remember { mutableStateOf("") }
-        var confirmPass by remember { mutableStateOf("") }
-        var showChars by remember { mutableStateOf(false) }
-        var err by remember { mutableStateOf("") }
-
-        AlertDialog(
-            onDismissRequest = { showPasscodeDialog = false },
-            title = { Text("ऐप पासवर्ड / PIN सेट करें", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "आप कितने भी अंक या अक्षर (अक्षर + नंबर) रख सकते हैं।",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = pass,
-                        onValueChange = { pass = it; err = "" },
-                        label = { Text("नया PIN या पासवर्ड") },
-                        singleLine = true,
-                        visualTransformation = if (showChars) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showChars = !showChars }) {
-                                Icon(
-                                    if (showChars) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null
-                                )
-                            }
-                        }
-                    )
-                    OutlinedTextField(
-                        value = confirmPass,
-                        onValueChange = { confirmPass = it; err = "" },
-                        label = { Text("दोबारा लिखें") },
-                        singleLine = true,
-                        visualTransformation = if (showChars) VisualTransformation.None else PasswordVisualTransformation()
-                    )
-                    if (err.isNotEmpty()) {
-                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        when {
-                            pass.length < 2 -> err = "कम से कम 2 अक्षर या अंक लिखें।"
-                            pass != confirmPass -> err = "दोनों एक जैसे नहीं हैं।"
-                            else -> {
-                                onAppLockChange(true, pass)
-                                showPasscodeDialog = false
-                            }
-                        }
-                    }
-                ) { Text("सेव करें", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPasscodeDialog = false }) { Text("रद्द करें") }
+    if (showPinSetup) {
+        PinSetupDialog(
+            onDismiss = { showPinSetup = false },
+            onPinConfirmed = { newPin ->
+                onAppLockChange(true, newPin)
+                showPinSetup = false
             }
         )
     }
@@ -248,10 +157,42 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Section 1: Display & Preferences
+        // Section 1: Display, Language & Budget
         item {
-            SettingsGroup(title = "डिस्प्ले और बजट") {
-                // Theme Row with 3 clean icons (System / Sun / Moon)
+            SettingsGroup(title = s.sectionDisplayBudget) {
+                // 3-Tile Theme Selector (System / Light / Dark) matching mockup!
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ThemeTile(
+                        label = s.themeSystem,
+                        icon = Icons.Default.PhoneAndroid,
+                        selected = settings.themeMode == ThemeMode.SYSTEM,
+                        onClick = { onThemeChange(ThemeMode.SYSTEM) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ThemeTile(
+                        label = s.themeLight,
+                        icon = Icons.Default.LightMode,
+                        selected = settings.themeMode == ThemeMode.LIGHT,
+                        onClick = { onThemeChange(ThemeMode.LIGHT) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ThemeTile(
+                        label = s.themeDark,
+                        icon = Icons.Default.DarkMode,
+                        selected = settings.themeMode == ThemeMode.DARK,
+                        onClick = { onThemeChange(ThemeMode.DARK) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                // Language Toggle Row (English / हिन्दी)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -260,41 +201,20 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Palette,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Text("थीम", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Icon(Icons.Default.Language, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(s.languageLabel, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
-
-                    // 3-Icon Theme Switch Pill
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        ThemeIconButton(
-                            selected = settings.themeMode == ThemeMode.SYSTEM,
-                            icon = Icons.Default.PhoneAndroid,
-                            contentDescription = "सिस्टम",
-                            onClick = { onThemeChange(ThemeMode.SYSTEM) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = settings.appLang == AppLang.EN,
+                            onClick = { onLanguageChange(AppLang.EN) },
+                            label = { Text("English", fontSize = 12.sp) }
                         )
-                        ThemeIconButton(
-                            selected = settings.themeMode == ThemeMode.LIGHT,
-                            icon = Icons.Default.LightMode,
-                            contentDescription = "लाइट",
-                            onClick = { onThemeChange(ThemeMode.LIGHT) }
-                        )
-                        ThemeIconButton(
-                            selected = settings.themeMode == ThemeMode.DARK,
-                            icon = Icons.Default.DarkMode,
-                            contentDescription = "डार्क",
-                            onClick = { onThemeChange(ThemeMode.DARK) }
+                        FilterChip(
+                            selected = settings.appLang == AppLang.HI,
+                            onClick = { onLanguageChange(AppLang.HI) },
+                            label = { Text("हिन्दी", fontSize = 12.sp) }
                         )
                     }
                 }
@@ -303,21 +223,17 @@ fun SettingsScreen(
 
                 SettingsClickableRow(
                     icon = Icons.Default.Savings,
-                    title = "मासिक बजट चेतावनी",
-                    subtitle = if (settings.monthlyBudget > 0) {
-                        "सीमा: ${Formatters.formatRupee(settings.monthlyBudget)}"
-                    } else {
-                        "कोई सीमा सेट नहीं"
-                    },
-                    onClick = { showBudgetDialog = true }
+                    title = s.monthlyBudgetLimit,
+                    subtitle = if (settings.monthlyBudget > 0) Formatters.formatRupee(settings.monthlyBudget) else s.noLimitSet,
+                    onClick = onOpenBudgetDialog
                 )
 
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
                 SettingsSwitchRow(
                     icon = Icons.Default.Sms,
-                    title = "बैंक / UPI SMS ऑटो-रीड",
-                    subtitle = "100% ऑफलाइन • सही बैंक सोर्स अपने आप पहचानेगा",
+                    title = s.smsAutoRead,
+                    subtitle = s.smsAutoReadSub,
                     checked = settings.smsAutoReadEnabled,
                     onCheckedChange = { enable ->
                         if (enable) {
@@ -329,10 +245,7 @@ fun SettingsScreen(
                                 onSmsAutoReadChange(true)
                             } else {
                                 smsPermissionLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.RECEIVE_SMS,
-                                        Manifest.permission.READ_SMS
-                                    )
+                                    arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
                                 )
                             }
                         } else {
@@ -343,20 +256,20 @@ fun SettingsScreen(
             }
         }
 
-        // Section 2: Security (Flexible Lock + Biometric)
+        // Section 2: Built-in PIN Lock & Fingerprint Security
         item {
-            SettingsGroup(title = "सुरक्षा (ऐप लॉक)") {
+            SettingsGroup(title = s.sectionSecurity) {
                 SettingsSwitchRow(
                     icon = Icons.Default.Lock,
-                    title = "ऐप लॉक",
-                    subtitle = "कोई भी PIN या पासवर्ड सेट करें",
+                    title = s.appLock,
+                    subtitle = s.appLockSub,
                     checked = settings.appLockEnabled,
                     onCheckedChange = { wantEnable ->
                         if (wantEnable) {
-                            if (settings.appPasscode.length >= 2) {
+                            if (settings.appPasscode.length >= 4) {
                                 onAppLockChange(true, null)
                             } else {
-                                showPasscodeDialog = true
+                                showPinSetup = true
                             }
                         } else {
                             onAppLockChange(false, null)
@@ -368,17 +281,17 @@ fun SettingsScreen(
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     SettingsClickableRow(
                         icon = Icons.Default.Key,
-                        title = "PIN / पासवर्ड बदलें",
-                        subtitle = "अंक या अक्षर — अपनी मर्ज़ी से",
-                        onClick = { showPasscodeDialog = true }
+                        title = s.changePin,
+                        subtitle = s.changePinSub,
+                        onClick = { showPinSetup = true }
                     )
 
                     if (canUseBiometric) {
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsSwitchRow(
                             icon = Icons.Default.Fingerprint,
-                            title = "फिंगरप्रिंट / फेस अनलॉक",
-                            subtitle = "बायोमेट्रिक से तुरंत खोलें",
+                            title = s.fingerprintUnlock,
+                            subtitle = s.fingerprintSub,
                             checked = settings.biometricEnabled,
                             onCheckedChange = onBiometricChange
                         )
@@ -387,42 +300,23 @@ fun SettingsScreen(
             }
         }
 
-        // Section 3: Fixed Auto-Backup + 2 Manual Buttons
+        // Section 3: Backup & Restore
         item {
-            SettingsGroup(title = "बैकअप और रीस्टोर") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.CloudDone,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            text = "ऑटो-बैकअप चालू है",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Documents/MeraKharch • अंतिम: ${Formatters.formatDateTime(settings.lastBackupTime)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+            SettingsGroup(title = s.sectionBackup) {
+                SettingsSwitchRow(
+                    icon = Icons.Default.CloudDone,
+                    title = s.autoBackup,
+                    subtitle = "${s.autoBackupSub} • ${Formatters.formatDateTime(settings.lastBackupTime, s.isHindi)}",
+                    checked = settings.autoBackupEnabled,
+                    onCheckedChange = onAutoBackupToggle
+                )
 
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
                 SettingsClickableRow(
                     icon = Icons.Default.Download,
-                    title = "अलग बैकअप सेव करें",
-                    subtitle = "फोन या ड्राइव में अलग फाइल बनाएं",
+                    title = s.saveBackupManual,
+                    subtitle = s.saveBackupManualSub,
                     onClick = {
                         exportLauncher.launch("MeraKharch_Backup_${System.currentTimeMillis()}.json")
                     }
@@ -432,8 +326,8 @@ fun SettingsScreen(
 
                 SettingsClickableRow(
                     icon = Icons.Default.Restore,
-                    title = "दूसरा बैकअप डालें (रीस्टोर)",
-                    subtitle = "पुराना डेटा हटाकर चुनी गई फाइल से लोड करें",
+                    title = s.restoreBackup,
+                    subtitle = s.restoreBackupSub,
                     onClick = {
                         importLauncher.launch(arrayOf("application/json", "*/*"))
                     }
@@ -444,26 +338,93 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ThemeIconButton(
-    selected: Boolean,
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
+fun MonthlyBudgetDialog(
+    currentBudget: Double,
+    onDismiss: () -> Unit,
+    onSave: (Double) -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+    val s = LocalStrings.current
+    var input by remember {
+        mutableStateOf(if (currentBudget > 0) currentBudget.toLong().toString() else "")
+    }
+    val presets = listOf(10000L to "₹10K", 20000L to "₹20K", 30000L to "₹30K", 50000L to "₹50K")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        title = { Text(s.setMonthlyBudgetTitle, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = s.setMonthlyBudgetSub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it.filter { ch -> ch.isDigit() } },
+                    label = { Text(s.amountLabel) },
+                    placeholder = { Text("30000 (0 = off)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    presets.forEach { (amt, label) ->
+                        FilterChip(
+                            selected = input == amt.toString(),
+                            onClick = { input = amt.toString() },
+                            label = { Text(label, fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(input.toDoubleOrNull() ?: 0.0)
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandBlue, contentColor = Color.White)
+            ) {
+                Text(s.setBudgetBtn, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
+        }
+    )
+}
+
+@Composable
+private fun ThemeTile(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (selected) BrandBlue else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    val fg = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(19.dp)
-        )
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(22.dp))
+        Text(label, color = fg, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
@@ -477,14 +438,13 @@ private fun SettingsGroup(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
+            color = BrandBlue,
             modifier = Modifier.padding(start = 6.dp)
         )
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp
+            color = MaterialTheme.colorScheme.surface
         ) {
             Column { content() }
         }
@@ -505,17 +465,13 @@ private fun SettingsClickableRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(
-            Icons.Default.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -533,7 +489,7 @@ private fun SettingsSwitchRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)

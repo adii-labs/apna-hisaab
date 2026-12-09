@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -31,16 +33,17 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -63,31 +66,16 @@ import androidx.core.content.FileProvider
 import com.merakharch.app.data.SourceEntity
 import com.merakharch.app.data.TransactionEntity
 import com.merakharch.app.data.TxType
+import com.merakharch.app.ui.theme.BrandBlue
 import com.merakharch.app.ui.theme.ExpenseRed
 import com.merakharch.app.ui.theme.IncomeGreen
 import com.merakharch.app.util.Formatters
+import com.merakharch.app.util.LocalStrings
 import com.merakharch.app.util.PdfReportGenerator
 import java.util.Calendar
 
-private enum class DateFilterMode {
-    ALL, MONTH, DAY
-}
-
-private enum class TxTypeFilter(val label: String) {
-    ALL("सभी"),
-    INCOME("आया"),
-    EXPENSE("खर्च"),
-    TRANSFER("ट्रांसफर")
-}
-
-private val categoryPalette = listOf(
-    Color(0xFF0F766E),
-    Color(0xFF2563EB),
-    Color(0xFFD97706),
-    Color(0xFFDC2626),
-    Color(0xFF7C3AED),
-    Color(0xFF64748B)
-)
+private enum class DateFilterMode { ALL, MONTH, DAY }
+private enum class TxTypeFilter { ALL, INCOME, EXPENSE, TRANSFER }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,6 +86,7 @@ fun HistoryScreen(
     onClearInitialSourceFilter: () -> Unit,
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
+    val s = LocalStrings.current
     val context = LocalContext.current
     val nowCal = remember { Calendar.getInstance() }
 
@@ -113,7 +102,6 @@ fun HistoryScreen(
     var typeFilter by remember { mutableStateOf(TxTypeFilter.ALL) }
     var selectedSourceId by remember(initialSourceFilterId) { mutableStateOf(initialSourceFilterId) }
 
-    // Specific Day Picker Dialog
     if (showDayPicker) {
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDayMillis)
         DatePickerDialog(
@@ -127,55 +115,43 @@ fun HistoryScreen(
                         }
                         showDayPicker = false
                     }
-                ) { Text("देखें") }
+                ) { Text(s.select) }
             },
             dismissButton = {
-                TextButton(onClick = { showDayPicker = false }) { Text("रद्द करें") }
+                TextButton(onClick = { showDayPicker = false }) { Text(s.cancel) }
             }
-        ) {
-            DatePicker(state = pickerState)
-        }
+        ) { DatePicker(state = pickerState) }
     }
 
-    // Month-Year Picker Dialog
     if (showMonthDialog) {
         var tempYear by remember { mutableIntStateOf(selectedYear) }
         var tempMonth by remember { mutableIntStateOf(selectedMonth) }
 
         AlertDialog(
             onDismissRequest = { showMonthDialog = false },
-            title = { Text("महीना चुनें", fontWeight = FontWeight.Bold) },
+            title = { Text(s.pickMonth, fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         IconButton(onClick = { tempYear-- }) {
-                            Icon(Icons.Default.ChevronLeft, contentDescription = "पिछला साल")
+                            Icon(Icons.Default.ChevronLeft, contentDescription = null)
                         }
-                        Text(
-                            text = tempYear.toString(),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text(tempYear.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         IconButton(onClick = { tempYear++ }) {
-                            Icon(Icons.Default.ChevronRight, contentDescription = "अगला साल")
+                            Icon(Icons.Default.ChevronRight, contentDescription = null)
                         }
                     }
-
-                    // 4 rows x 3 months
                     for (row in 0 until 4) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (col in 0 until 3) {
                                 val m = row * 3 + col
-                                val shortLabel = Formatters.formatMonthYear(tempYear, m).substringBefore(" ")
+                                val shortLabel = Formatters.formatMonthYear(tempYear, m, s.isHindi).substringBefore(" ")
                                 FilterChip(
                                     selected = tempMonth == m,
                                     onClick = { tempMonth = m },
@@ -195,10 +171,10 @@ fun HistoryScreen(
                         dateMode = DateFilterMode.MONTH
                         showMonthDialog = false
                     }
-                ) { Text("लागू करें", fontWeight = FontWeight.Bold) }
+                ) { Text(s.apply, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showMonthDialog = false }) { Text("रद्द करें") }
+                TextButton(onClick = { showMonthDialog = false }) { Text(s.cancel) }
             }
         )
     }
@@ -239,10 +215,9 @@ fun HistoryScreen(
     val filteredIncome = filtered.filter { it.type == TxType.INCOME }.sumOf { it.amount }
     val filteredExpense = filtered.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
 
-    // Category expense breakdown (top 5 + अन्य)
     val categoryTotals = remember(filtered) {
-        val expenses = filtered.filter { it.type == TxType.EXPENSE }
-        expenses.groupBy { it.category }
+        filtered.filter { it.type == TxType.EXPENSE }
+            .groupBy { Formatters.categoryMetaFor(it.category) }
             .mapValues { entry -> entry.value.sumOf { it.amount } }
             .entries
             .sortedByDescending { it.value }
@@ -250,241 +225,298 @@ fun HistoryScreen(
     }
 
     val periodLabel = when (dateMode) {
-        DateFilterMode.ALL -> "सभी समय"
-        DateFilterMode.MONTH -> Formatters.formatMonthYear(selectedYear, selectedMonth)
+        DateFilterMode.ALL -> s.allTime
+        DateFilterMode.MONTH -> Formatters.formatMonthYear(selectedYear, selectedMonth, s.isHindi)
         DateFilterMode.DAY -> Formatters.formatDate(selectedDayMillis)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = BrandBlue,
+        selectedLabelColor = Color.White,
+        selectedLeadingIconColor = Color.White
+    )
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Search Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("नाम, बैंक, श्रेणी या तारीख खोजें...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "साफ करें")
+        item {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text(s.searchPlaceholder) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = null)
+                        }
                     }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Date Filter Row: All | Month Picker | Specific Day Picker
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = dateMode == DateFilterMode.ALL,
-                onClick = { dateMode = DateFilterMode.ALL },
-                label = { Text("सभी समय") }
-            )
-            FilterChip(
-                selected = dateMode == DateFilterMode.MONTH,
-                onClick = { showMonthDialog = true },
-                leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = {
-                    Text(
-                        if (dateMode == DateFilterMode.MONTH) Formatters.formatMonthYear(selectedYear, selectedMonth)
-                        else "महीना चुनें"
-                    )
-                }
-            )
-            FilterChip(
-                selected = dateMode == DateFilterMode.DAY,
-                onClick = { showDayPicker = true },
-                leadingIcon = { Icon(Icons.Default.Today, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = {
-                    Text(
-                        if (dateMode == DateFilterMode.DAY) Formatters.formatDate(selectedDayMillis)
-                        else "खास दिन चुनें"
-                    )
-                }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
-        // Source & Type Filter Row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TxTypeFilter.entries.forEach { tf ->
+        // Date Filter Pills
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
-                    selected = typeFilter == tf,
-                    onClick = { typeFilter = tf },
-                    label = { Text(tf.label) }
+                    selected = dateMode == DateFilterMode.ALL,
+                    onClick = { dateMode = DateFilterMode.ALL },
+                    label = { Text(s.allTime) },
+                    colors = chipColors,
+                    shape = RoundedCornerShape(20.dp)
+                )
+                FilterChip(
+                    selected = dateMode == DateFilterMode.MONTH,
+                    onClick = { showMonthDialog = true },
+                    leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = {
+                        Text(
+                            if (dateMode == DateFilterMode.MONTH) Formatters.formatMonthYear(selectedYear, selectedMonth, s.isHindi)
+                            else s.pickMonth
+                        )
+                    },
+                    colors = chipColors,
+                    shape = RoundedCornerShape(20.dp)
+                )
+                FilterChip(
+                    selected = dateMode == DateFilterMode.DAY,
+                    onClick = { showDayPicker = true },
+                    leadingIcon = { Icon(Icons.Default.Today, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = {
+                        Text(
+                            if (dateMode == DateFilterMode.DAY) Formatters.formatDate(selectedDayMillis)
+                            else s.pickDay
+                        )
+                    },
+                    colors = chipColors,
+                    shape = RoundedCornerShape(20.dp)
                 )
             }
-            if (sources.isNotEmpty()) {
-                FilterChip(
-                    selected = selectedSourceId == null,
-                    onClick = {
-                        selectedSourceId = null
-                        onClearInitialSourceFilter()
-                    },
-                    label = { Text("सभी सोर्स") }
+        }
+
+        // Type & Source Filter Pills
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val typeLabels = mapOf(
+                    TxTypeFilter.ALL to s.all,
+                    TxTypeFilter.INCOME to s.income,
+                    TxTypeFilter.EXPENSE to s.expense,
+                    TxTypeFilter.TRANSFER to s.transfer
                 )
-                sources.forEach { src ->
+                TxTypeFilter.entries.forEach { tf ->
                     FilterChip(
-                        selected = selectedSourceId == src.id,
+                        selected = typeFilter == tf,
+                        onClick = { typeFilter = tf },
+                        label = { Text(typeLabels[tf] ?: "") },
+                        colors = chipColors,
+                        shape = RoundedCornerShape(20.dp)
+                    )
+                }
+                if (sources.isNotEmpty()) {
+                    FilterChip(
+                        selected = selectedSourceId == null,
                         onClick = {
-                            selectedSourceId = if (selectedSourceId == src.id) null else src.id
+                            selectedSourceId = null
                             onClearInitialSourceFilter()
                         },
-                        label = { Text(src.name) }
+                        label = { Text(s.allSources) },
+                        colors = chipColors,
+                        shape = RoundedCornerShape(20.dp)
+                    )
+                    sources.forEach { src ->
+                        FilterChip(
+                            selected = selectedSourceId == src.id,
+                            onClick = {
+                                selectedSourceId = if (selectedSourceId == src.id) null else src.id
+                                onClearInitialSourceFilter()
+                            },
+                            label = { Text(src.name) },
+                            colors = chipColors,
+                            shape = RoundedCornerShape(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Two Tinted Summary Cards Side-by-Side (Matching mockup!)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StatMiniCard(
+                    label = s.totalIncome,
+                    amount = filteredIncome,
+                    accent = IncomeGreen,
+                    icon = Icons.Default.ArrowUpward,
+                    modifier = Modifier.weight(1f)
+                )
+                StatMiniCard(
+                    label = s.totalExpense,
+                    amount = filteredExpense,
+                    accent = ExpenseRed,
+                    icon = Icons.Default.ArrowDownward,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Category Expense Breakdown Bar (Matching mockup!)
+        if (filteredExpense > 0.0 && categoryTotals.isNotEmpty()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = s.categoryBreakdown,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        ) {
+                            categoryTotals.forEach { entry ->
+                                val weight = (entry.value / filteredExpense).toFloat().coerceAtLeast(0.04f)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(weight)
+                                        .height(11.dp)
+                                        .background(entry.key.color)
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            categoryTotals.forEach { entry ->
+                                val pct = ((entry.value / filteredExpense) * 100).toInt()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(entry.key.color)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = entry.key.label(s.isHindi),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text(
+                                            text = "$pct%",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = Formatters.formatRupee(entry.value),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Full-Width Royal Blue Export PDF Button (Matching mockup!)
+        item {
+            Button(
+                onClick = {
+                    if (filtered.isEmpty()) {
+                        Toast.makeText(context, s.noHistoryFound, Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
+                    try {
+                        val srcLabel = sources.firstOrNull { it.id == selectedSourceId }?.name ?: s.allSources
+                        val pdfFile = PdfReportGenerator.generateReport(
+                            context = context,
+                            transactions = filtered,
+                            filterLabel = "$periodLabel • $srcLabel",
+                            isHindi = s.isHindi
+                        )
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            pdfFile
+                        )
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/pdf"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_SUBJECT, s.appTitle)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, s.exportPdf))
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "PDF error", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandBlue, contentColor = Color.White)
+            ) {
+                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(s.exportPdf, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Filtered Transactions List
+        if (filtered.isEmpty()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Text(
+                        text = s.noHistoryFound,
+                        modifier = Modifier.padding(24.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-        }
-
-        // Summary + PDF Export + Category Breakdown Strip
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "आया: ${Formatters.formatRupee(filteredIncome)}",
-                            color = IncomeGreen,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = "खर्च: ${Formatters.formatRupee(filteredExpense)}",
-                            color = ExpenseRed,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            if (filtered.isEmpty()) {
-                                Toast.makeText(context, "रिपोर्ट के लिए कोई एंट्री नहीं है।", Toast.LENGTH_SHORT).show()
-                                return@Button
-                            }
-                            try {
-                                val srcLabel = sources.firstOrNull { it.id == selectedSourceId }?.name ?: "सभी सोर्स"
-                                val label = "$periodLabel • $srcLabel"
-                                val pdfFile = PdfReportGenerator.generateReport(context, filtered, label)
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    pdfFile
-                                )
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/pdf"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    putExtra(Intent.EXTRA_SUBJECT, "मेरा खर्च - हिसाब रिपोर्ट")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(shareIntent, "PDF रिपोर्ट शेयर या प्रिंट करें"))
-                            } catch (_: Exception) {
-                                Toast.makeText(context, "PDF बनाने में समस्या आई।", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("PDF रिपोर्ट")
-                    }
-                }
-
-                // Category Expense Breakdown Bar
-                if (filteredExpense > 0.0 && categoryTotals.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                    ) {
-                        categoryTotals.forEachIndexed { idx, entry ->
-                            val weight = (entry.value / filteredExpense).toFloat().coerceAtLeast(0.03f)
-                            Box(
-                                modifier = Modifier
-                                    .weight(weight)
-                                    .height(10.dp)
-                                    .background(categoryPalette[idx % categoryPalette.size])
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        categoryTotals.forEachIndexed { idx, entry ->
-                            val pct = ((entry.value / filteredExpense) * 100).toInt()
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(categoryPalette[idx % categoryPalette.size])
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "${entry.key} $pct% (${Formatters.formatRupee(entry.value)})",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Transaction List
-        if (filtered.isEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Text(
-                    text = "$periodLabel में कोई एंट्री नहीं मिली।",
-                    modifier = Modifier.padding(24.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                items(filtered, key = { it.id }) { tx ->
-                    TransactionRowItem(tx = tx, onClick = { onTransactionClick(tx) })
-                }
+            items(filtered, key = { it.id }) { tx ->
+                TransactionRowItem(tx = tx, onClick = { onTransactionClick(tx) })
             }
         }
     }
