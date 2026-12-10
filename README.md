@@ -1,12 +1,16 @@
-# MeraKharch v3.0 (मेरा खर्च)
+# Finance Growth (v4.0)
 
-Public-ready, 100% offline, bilingual (**English & हिन्दी**) Personal Finance & Multi-Source Expense Tracker for Android.
+**Finance Growth** is a lightweight, 100% offline, privacy-first Android personal finance and **Udhaar (Len-Den)** manager built with Kotlin, Jetpack Compose (Material 3), Room, and DataStore.
 
-## Highlights
-- **Professional Fintech UI:** Royal Blue Hero Balance Card with custom 3D Wallet icon, tinted Income/Expense stat cards, compact vertical source cards, colored circular category icons, and crisp Dark & Light themes.
-- **First-Open Language Selector:** Prompts user to pick **English** or **हिन्दी** on first launch (changeable anytime in Settings).
-- **Custom Sources & Self-Transfers:** Add unlimited bank/cash/UPI sources with smart bank badges and transfer between sources without inflating expenses.
-- **Reliable Built-In PIN Lock:** In-app numeric PIN keypad (4–6 digits) + optional Fingerprint unlock, race-free on cold start.
-- **Month/Day Filters, Category Breakdown & Bilingual PDF Export.**
-- **Fixed Auto-Backup (`Documents/MeraKharch`)** + Manual Export & Replace-Restore.
-- **Single-APK GitHub Actions Build:** Outputs one ready-to-install `MeraKharch-APK`.
+## Key Features
+- **Bilingual (English & हिन्दी):** Clean first-launch language onboarding, switchable anytime in Settings.
+- **Custom Sources & Transfers:** Add any bank (SBI, BOB, Union Bank, HDFC, ICICI, etc.), Cash, or UPI with custom opening balances and auto-detected badges. Bank-to-bank transfers move balances cleanly without counting as expenses.
+- **Dedicated Udhaar (Len-Den) Tab:** Separate accounting for money lent (`To Receive`) and borrowed (`To Pay`), linked to your sources without inflating Income, Expense, or Monthly Budget. Includes smart due-date alerts (no false alarms on short 2–3 day loans), 1-tap full or partial settlement, and a dedicated Settled History view.
+- **Clean History & Reports:** Filter by **Multi-Month** (pick 1, 2, 3, or any combination of months across years), **Single Day**, **Date Range (`From → To`)**, **Type**, and **Source**, plus Category Expense Breakdown and PDF Report export.
+- **Built-In PIN & Fingerprint Lock:** Thumb-friendly bottom keypad, dynamic PIN dots (never reveals PIN length), verify-on-tick (`✓`), old-PIN verification before changing PIN, and optional Biometric unlock.
+- **Privacy First:** Zero internet, zero ads, zero SMS or Storage permissions.
+
+## Build Single APK via GitHub Actions
+1. Push this repository to GitHub.
+2. Open the **Actions** tab and wait for **Build Finance Growth APK** to finish.
+3. Download **`FinanceGrowth-APK`** from the Artifacts section and install `app-debug.apk`.
