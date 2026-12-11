@@ -1,9 +1,12 @@
 package com.financegrowth.app.ui
 
 import android.app.DatePickerDialog
+import android.content.Intent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,8 +35,11 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -78,6 +85,7 @@ import com.financegrowth.app.ui.theme.WarningAmber
 import com.financegrowth.app.util.DueStatus
 import com.financegrowth.app.util.Formatters
 import com.financegrowth.app.util.LocalStrings
+import com.financegrowth.app.viewmodel.SourceWithBalance
 import com.financegrowth.app.viewmodel.UdhaarSummary
 import java.util.Calendar
 
@@ -85,32 +93,83 @@ import java.util.Calendar
 fun UdhaarScreen(
     udhaarList: List<UdhaarEntity>,
     udhaarSummary: UdhaarSummary,
-    sources: List<SourceEntity>,
-    onAddUdhaar: (UdhaarEntity) -> Unit,
+    sourcesWithBalance: List<SourceWithBalance>,
+    onAddUdhaar: (UdhaarEntity, Boolean) -> Unit,
+    onUpdateUdhaar: (UdhaarEntity) -> Unit,
     onSettleUdhaar: (UdhaarEntity, Double, SourceEntity) -> Unit,
-    onDeleteUdhaar: (UdhaarEntity) -> Unit,
+    onDeleteUdhaarRecords: (List<UdhaarEntity>, Boolean) -> Unit,
     onNeedSourceToast: () -> Unit
 ) {
     val s = LocalStrings.current
+    val context = LocalContext.current
+    val sources = remember(sourcesWithBalance) { sourcesWithBalance.map { it.source } }
+    val balanceMap = remember(sourcesWithBalance) { sourcesWithBalance.associate { it.source.id to it.currentBalance } }
+
+    var searchQuery by remember { mutableStateOf("") }
     // 0 = All Active, 1 = To Receive (Given), 2 = To Pay (Taken), 3 = Settled History
     var filterTab by remember { mutableIntStateOf(0) }
     var showAddSheetType by remember { mutableStateOf<String?>(null) }
+    var editingRecord by remember { mutableStateOf<UdhaarEntity?>(null) }
     var settleTarget by remember { mutableStateOf<UdhaarEntity?>(null) }
-    var deleteTarget by remember { mutableStateOf<UdhaarEntity?>(null) }
 
-    val filtered = remember(udhaarList, filterTab) {
-        when (filterTab) {
-            1 -> udhaarList.filter { !it.isSettled && it.type == UdhaarType.GIVEN }
-            2 -> udhaarList.filter { !it.isSettled && it.type == UdhaarType.TAKEN }
-            3 -> udhaarList.filter { it.isSettled }
-            else -> udhaarList.filter { !it.isSettled }
+    // Multi-select delete state
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var deleteTargets by remember { mutableStateOf<List<UdhaarEntity>>(emptyList()) }
+    val inSelectionMode = selectedIds.isNotEmpty()
+
+    val filtered = remember(udhaarList, filterTab, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        udhaarList.filter { rec ->
+            val tabMatch = when (filterTab) {
+                1 -> !rec.isSettled && rec.type == UdhaarType.GIVEN
+                2 -> !rec.isSettled && rec.type == UdhaarType.TAKEN
+                3 -> rec.isSettled
+                else -> !rec.isSettled
+            }
+            val searchMatch = if (q.isEmpty()) true else {
+                rec.personName.lowercase().contains(q) ||
+                    rec.note.lowercase().contains(q) ||
+                    rec.sourceName.lowercase().contains(q)
+            }
+            tabMatch && searchMatch
         }
+    }
+
+    val selectedRecords = remember(filtered, selectedIds) {
+        filtered.filter { it.id in selectedIds }
+    }
+
+    fun shareUdhaarReminder(rec: UdhaarEntity) {
+        val amtStr = Formatters.formatRupee(rec.remainingAmount)
+        val dateStr = Formatters.formatDate(rec.dateMillis)
+        val duePart = rec.dueDateMillis?.let {
+            if (s.isHindi) " (वापसी तारीख: ${Formatters.formatDate(it)})" else " (Due: ${Formatters.formatDate(it)})"
+        } ?: ""
+        val notePart = if (rec.note.isNotBlank()) "\n${rec.note}" else ""
+        val msg = if (s.isHindi) {
+            if (rec.type == UdhaarType.GIVEN) {
+                "नमस्ते ${rec.personName} जी, $amtStr (तारीख: $dateStr)$duePart का उधार हिसाब बाकी है।$notePart"
+            } else {
+                "नमस्ते ${rec.personName} जी, मुझे आपको $amtStr (तारीख: $dateStr)$duePart वापस करने हैं।$notePart"
+            }
+        } else {
+            if (rec.type == UdhaarType.GIVEN) {
+                "Hi ${rec.personName}, friendly reminder regarding pending amount $amtStr (dated $dateStr)$duePart.$notePart"
+            } else {
+                "Hi ${rec.personName}, note regarding $amtStr payable to you (dated $dateStr)$duePart.$notePart"
+            }
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, msg)
+        }
+        context.startActivity(Intent.createChooser(intent, s.shareReminder))
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Summary Cards: To Receive & To Pay
         item {
@@ -173,31 +232,61 @@ fun UdhaarScreen(
             }
         }
 
-        // 3. 4 Clean Filter Pills: All | To Receive | To Pay | Settled History
+        // 3. Search Bar for finding any person instantly
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val tabs = listOf(s.filterAll, s.filterGiven, s.filterTaken, s.filterSettled)
-                tabs.forEachIndexed { idx, label ->
-                    val selected = filterTab == idx
-                    FilterChip(
-                        selected = selected,
-                        onClick = { filterTab = idx },
-                        label = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = BrandBlue,
-                            selectedLabelColor = Color.White
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text(s.udhaarSearchPlaceholder) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = null)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // 4. Multi-Select Action Bar OR 4 Filter Pills
+        item {
+            if (inSelectionMode) {
+                SelectionActionBar(
+                    selectedCount = selectedRecords.size,
+                    selectedTotalAmount = selectedRecords.sumOf { if (it.isSettled) it.amount else it.remainingAmount },
+                    onSelectAll = { selectedIds = filtered.map { it.id }.toSet() },
+                    onDeleteClick = { deleteTargets = selectedRecords },
+                    onClearSelection = { selectedIds = emptySet() }
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val tabs = listOf(s.filterAll, s.filterGiven, s.filterTaken, s.filterSettled)
+                    tabs.forEachIndexed { idx, label ->
+                        val selected = filterTab == idx
+                        FilterChip(
+                            selected = selected,
+                            onClick = { filterTab = idx },
+                            label = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = BrandBlue,
+                                selectedLabelColor = Color.White
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
 
-        // 4. List of Udhaar Records
+        // 5. List of Udhaar Records
         if (filtered.isEmpty()) {
             item {
                 Card(
@@ -228,12 +317,24 @@ fun UdhaarScreen(
             }
         } else {
             items(filtered, key = { it.id }) { record ->
+                val isSelected = record.id in selectedIds
                 UdhaarRecordCard(
                     record = record,
+                    isSelected = isSelected,
+                    onClick = {
+                        if (inSelectionMode) {
+                            selectedIds = if (isSelected) selectedIds - record.id else selectedIds + record.id
+                        }
+                    },
+                    onLongClick = {
+                        selectedIds = if (isSelected) selectedIds - record.id else selectedIds + record.id
+                    },
                     onSettleClick = {
                         if (sources.isEmpty()) onNeedSourceToast() else settleTarget = record
                     },
-                    onDeleteClick = { deleteTarget = record }
+                    onEditClick = { editingRecord = record },
+                    onShareClick = { shareUdhaarReminder(record) },
+                    onDeleteClick = { deleteTargets = listOf(record) }
                 )
             }
         }
@@ -241,15 +342,34 @@ fun UdhaarScreen(
         item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 
-    // Add Udhaar ModalBottomSheet
+    // Add New Udhaar Sheet
     showAddSheetType?.let { initialType ->
-        AddUdhaarSheet(
+        AddEditUdhaarSheet(
             initialType = initialType,
+            existing = null,
             sources = sources,
+            balanceMap = balanceMap,
             onDismiss = { showAddSheetType = null },
-            onSave = { rec ->
-                onAddUdhaar(rec)
+            onSaveNew = { rec, adjustBal ->
+                onAddUdhaar(rec, adjustBal)
                 showAddSheetType = null
+            },
+            onSaveEdit = {}
+        )
+    }
+
+    // Edit Existing Udhaar Sheet
+    editingRecord?.let { existingRec ->
+        AddEditUdhaarSheet(
+            initialType = existingRec.type,
+            existing = existingRec,
+            sources = sources,
+            balanceMap = balanceMap,
+            onDismiss = { editingRecord = null },
+            onSaveNew = { _, _ -> },
+            onSaveEdit = { updated ->
+                onUpdateUdhaar(updated)
+                editingRecord = null
             }
         )
     }
@@ -259,6 +379,7 @@ fun UdhaarScreen(
         SettleUdhaarDialog(
             record = target,
             sources = sources,
+            balanceMap = balanceMap,
             onDismiss = { settleTarget = null },
             onConfirm = { amount, src ->
                 onSettleUdhaar(target, amount, src)
@@ -267,35 +388,31 @@ fun UdhaarScreen(
         )
     }
 
-    // Delete Confirmation Dialog
-    deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            shape = RoundedCornerShape(20.dp),
-            title = { Text(s.delete, fontWeight = FontWeight.Bold) },
-            text = { Text("${target.personName} (${Formatters.formatRupee(target.amount)})") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteUdhaar(target)
-                        deleteTarget = null
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = ExpenseRed)
-                ) {
-                    Text(s.delete, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text(s.cancel) }
+    // Delete Confirmation Dialog (defaultUpdateBalance = FALSE for Udhaar!)
+    if (deleteTargets.isNotEmpty()) {
+        DeleteWithBalanceOptionDialog(
+            itemCount = deleteTargets.size,
+            defaultUpdateBalance = false,
+            onDismiss = { deleteTargets = emptyList() },
+            onConfirm = { updateBal ->
+                onDeleteUdhaarRecords(deleteTargets, updateBal)
+                deleteTargets = emptyList()
+                selectedIds = emptySet()
             }
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UdhaarRecordCard(
     record: UdhaarEntity,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onSettleClick: () -> Unit,
+    onEditClick: () -> Unit,
+    onShareClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -310,13 +427,17 @@ private fun UdhaarRecordCard(
     }
 
     val dueStatus = if (record.isSettled) DueStatus.NONE else Formatters.evaluateDueStatus(record.dateMillis, record.dueDateMillis)
+    val cardBg = if (isSelected) BrandBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+    val borderColor = if (isSelected) BrandBlue else accent.copy(alpha = 0.28f)
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+            .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -332,6 +453,9 @@ private fun UdhaarRecordCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
+                    if (isSelected) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(20.dp))
+                    }
                     Text(
                         text = record.personName,
                         style = MaterialTheme.typography.titleMedium,
@@ -384,7 +508,6 @@ private fun UdhaarRecordCard(
                 )
             }
 
-            // Smart Due-Date Badge (only for active loans with a due date)
             if (!record.isSettled && record.dueDateMillis != null && dueStatus != DueStatus.NONE) {
                 val dueColor: Color
                 val dueLabel: String
@@ -430,7 +553,7 @@ private fun UdhaarRecordCard(
                 )
             }
 
-            // Bottom Action Row
+            // Bottom Action Row: Settle + Share + Edit + Delete
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -458,13 +581,33 @@ private fun UdhaarRecordCard(
                     Spacer(modifier = Modifier.width(1.dp))
                 }
 
-                IconButton(onClick = onDeleteClick, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = s.delete,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!record.isSettled) {
+                        IconButton(onClick = onShareClick, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = s.shareReminder,
+                                tint = BrandBlue,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        IconButton(onClick = onEditClick, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = s.editUdhaarTitle,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDeleteClick, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = s.delete,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -473,24 +616,36 @@ private fun UdhaarRecordCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddUdhaarSheet(
+private fun AddEditUdhaarSheet(
     initialType: String,
+    existing: UdhaarEntity?,
     sources: List<SourceEntity>,
+    balanceMap: Map<Long, Double>,
     onDismiss: () -> Unit,
-    onSave: (UdhaarEntity) -> Unit
+    onSaveNew: (UdhaarEntity, Boolean) -> Unit,
+    onSaveEdit: (UdhaarEntity) -> Unit
 ) {
     val s = LocalStrings.current
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var type by remember { mutableStateOf(initialType) }
-    var personName by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var selectedSource by remember { mutableStateOf(sources.firstOrNull()) }
+    var type by remember { mutableStateOf(existing?.type ?: initialType) }
+    var personName by remember { mutableStateOf(existing?.personName ?: "") }
+    var amountText by remember {
+        mutableStateOf(
+            existing?.amount?.let {
+                if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+            } ?: ""
+        )
+    }
+    var note by remember { mutableStateOf(existing?.note ?: "") }
+    var selectedSource by remember {
+        mutableStateOf(sources.firstOrNull { it.id == existing?.sourceId } ?: sources.firstOrNull())
+    }
     var sourceExpanded by remember { mutableStateOf(false) }
-    var dateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var dueDateMillis by remember { mutableStateOf<Long?>(null) }
+    var dateMillis by remember { mutableLongStateOf(existing?.dateMillis ?: System.currentTimeMillis()) }
+    var dueDateMillis by remember { mutableStateOf(existing?.dueDateMillis) }
+    var adjustSourceBalance by remember { mutableStateOf(true) }
     var hasError by remember { mutableStateOf(false) }
 
     fun pickDate(initial: Long, onPicked: (Long) -> Unit) {
@@ -526,7 +681,7 @@ private fun AddUdhaarSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = s.udhaarTitle,
+                text = if (existing == null) s.udhaarTitle else s.editUdhaarTitle,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -542,7 +697,7 @@ private fun AddUdhaarSheet(
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (takenSelected) ExpenseRed else ExpenseRed.copy(alpha = 0.12f))
-                        .clickable { type = UdhaarType.TAKEN }
+                        .clickable { if (existing == null) type = UdhaarType.TAKEN }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -559,7 +714,7 @@ private fun AddUdhaarSheet(
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (givenSelected) UdhaarPurple else UdhaarPurple.copy(alpha = 0.12f))
-                        .clickable { type = UdhaarType.GIVEN }
+                        .clickable { if (existing == null) type = UdhaarType.GIVEN }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -601,14 +756,41 @@ private fun AddUdhaarSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            SourceSelectorField(
-                label = if (type == UdhaarType.TAKEN) s.incomeSource else s.expenseSource,
-                selected = selectedSource,
-                sources = sources,
-                expanded = sourceExpanded,
-                onExpandedChange = { sourceExpanded = it },
-                onSelect = { selectedSource = it }
-            )
+            if (existing == null) {
+                // Toggle: Adjust Source Balance (turn OFF for recording old/past Udhaar)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .clickable { adjustSourceBalance = !adjustSourceBalance }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(s.adjustSourceBalanceToggle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(
+                            text = s.adjustSourceBalanceSub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = adjustSourceBalance, onCheckedChange = { adjustSourceBalance = it })
+                }
+
+                if (adjustSourceBalance) {
+                    SourceSelectorField(
+                        label = if (type == UdhaarType.TAKEN) s.incomeSource else s.expenseSource,
+                        selected = selectedSource,
+                        sources = sources,
+                        balanceMap = balanceMap,
+                        expanded = sourceExpanded,
+                        onExpandedChange = { sourceExpanded = it },
+                        onSelect = { selectedSource = it }
+                    )
+                }
+            }
 
             // Date Row
             Row(
@@ -674,22 +856,39 @@ private fun AddUdhaarSheet(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     val src = selectedSource
-                    if (personName.isBlank() || amt == null || amt <= 0.0 || src == null) {
+                    if (personName.isBlank() || amt == null || amt <= 0.0) {
                         hasError = true
                         return@Button
                     }
-                    onSave(
-                        UdhaarEntity(
-                            type = type,
-                            personName = personName.trim(),
-                            amount = amt,
-                            sourceId = src.id,
-                            sourceName = src.name,
-                            dateMillis = dateMillis,
-                            dueDateMillis = dueDateMillis,
-                            note = note.trim()
+                    if (existing == null) {
+                        if (adjustSourceBalance && src == null) {
+                            hasError = true
+                            return@Button
+                        }
+                        onSaveNew(
+                            UdhaarEntity(
+                                type = type,
+                                personName = personName.trim(),
+                                amount = amt,
+                                sourceId = if (adjustSourceBalance) src!!.id else 0L,
+                                sourceName = if (adjustSourceBalance) src!!.name else (if (s.isHindi) "पुराना उधार" else "Past Record"),
+                                dateMillis = dateMillis,
+                                dueDateMillis = dueDateMillis,
+                                note = note.trim()
+                            ),
+                            adjustSourceBalance
                         )
-                    )
+                    } else {
+                        onSaveEdit(
+                            existing.copy(
+                                personName = personName.trim(),
+                                amount = amt,
+                                dateMillis = dateMillis,
+                                dueDateMillis = dueDateMillis,
+                                note = note.trim()
+                            )
+                        )
+                    }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -700,7 +899,7 @@ private fun AddUdhaarSheet(
                     contentColor = Color.White
                 )
             ) {
-                Text(s.save, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(if (existing == null) s.save else s.update, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -710,6 +909,7 @@ private fun AddUdhaarSheet(
 private fun SettleUdhaarDialog(
     record: UdhaarEntity,
     sources: List<SourceEntity>,
+    balanceMap: Map<Long, Double>,
     onDismiss: () -> Unit,
     onConfirm: (Double, SourceEntity) -> Unit
 ) {
@@ -760,6 +960,7 @@ private fun SettleUdhaarDialog(
                     label = if (isTaken) s.settleSourcePay else s.settleSourceReceive,
                     selected = selectedSource,
                     sources = sources,
+                    balanceMap = balanceMap,
                     expanded = sourceExpanded,
                     onExpandedChange = { sourceExpanded = it },
                     onSelect = { selectedSource = it }

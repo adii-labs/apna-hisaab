@@ -39,20 +39,23 @@ import com.financegrowth.app.util.SourcePresets
 @Composable
 fun AddEditSourceDialog(
     existing: SourceEntity? = null,
+    existingCurrentBalance: Double? = null,
     onDismiss: () -> Unit,
-    onSave: (SourceEntity) -> Unit,
+    onSave: (SourceEntity, Double) -> Unit,
     onDelete: ((SourceEntity) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     var name by remember { mutableStateOf(existing?.name ?: "") }
+    val initialBal = existingCurrentBalance ?: existing?.openingBalance
     var balanceText by remember {
         mutableStateOf(
-            existing?.openingBalance?.let {
+            initialBal?.let {
                 if (it == 0.0) "" else if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
             } ?: ""
         )
     }
     var nameError by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val (detectedIcon, detectedColor) = remember(name) {
         SourcePresets.detectStyleFromName(name)
@@ -119,8 +122,10 @@ fun AddEditSourceDialog(
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = { input ->
-                        val cleaned = input.filter { it.isDigit() || it == '.' }
-                        if (cleaned.count { it == '.' } <= 1) balanceText = cleaned
+                        val cleaned = input.filter { it.isDigit() || it == '.' || it == '-' }
+                        if (cleaned.count { it == '.' } <= 1 && cleaned.count { it == '-' } <= 1) {
+                            balanceText = cleaned
+                        }
                     },
                     label = { Text(s.openingBalanceLabel) },
                     placeholder = { Text(s.openingBalancePlaceholder) },
@@ -133,7 +138,7 @@ fun AddEditSourceDialog(
                 if (existing != null && onDelete != null) {
                     Spacer(modifier = Modifier.height(2.dp))
                     TextButton(
-                        onClick = { onDelete(existing); onDismiss() },
+                        onClick = { showDeleteConfirm = true },
                         colors = ButtonDefaults.textButtonColors(contentColor = ExpenseRed)
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = null)
@@ -152,16 +157,17 @@ fun AddEditSourceDialog(
                         return@TextButton
                     }
                     val (iconKey, colorHex) = SourcePresets.detectStyleFromName(trimmed)
-                    val opening = balanceText.toDoubleOrNull() ?: 0.0
+                    val desiredBal = balanceText.toDoubleOrNull() ?: 0.0
                     onSave(
                         SourceEntity(
                             id = existing?.id ?: 0L,
                             name = trimmed,
-                            openingBalance = opening,
+                            openingBalance = existing?.openingBalance ?: desiredBal,
                             iconKey = iconKey,
                             colorHex = colorHex,
                             createdAt = existing?.createdAt ?: System.currentTimeMillis()
-                        )
+                        ),
+                        desiredBal
                     )
                     onDismiss()
                 }
@@ -173,4 +179,28 @@ fun AddEditSourceDialog(
             TextButton(onClick = onDismiss) { Text(s.cancel) }
         }
     )
+
+    if (showDeleteConfirm && existing != null && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            shape = RoundedCornerShape(20.dp),
+            title = { Text(s.deleteSource, fontWeight = FontWeight.Bold) },
+            text = { Text("${existing.name}\n\n${s.deleteSourceConfirm}") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete(existing)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = ExpenseRed)
+                ) {
+                    Text(s.delete, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text(s.cancel) }
+            }
+        )
+    }
 }

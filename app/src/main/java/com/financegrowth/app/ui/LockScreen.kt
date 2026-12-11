@@ -55,12 +55,6 @@ import com.financegrowth.app.ui.theme.BrandBlueDeep
 import com.financegrowth.app.ui.theme.IncomeGreen
 import com.financegrowth.app.util.LocalStrings
 
-/**
- * Built-in PIN Lock Screen:
- * - Dynamic dots: shows ONLY as many dots as the user has typed (no length hint).
- * - Checks PIN ONLY when user taps the green ✓ button.
- * - Keypad sits lower near the bottom for effortless one-handed thumb reach.
- */
 @Composable
 fun LockScreen(
     expectedPin: String,
@@ -122,7 +116,6 @@ fun LockScreen(
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top section pushes keypad comfortably lower towards the thumb
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -187,13 +180,10 @@ fun LockScreen(
                 }
             }
 
-            // Bottom-aligned Thumb-Friendly Numeric Keypad
             BuiltInPinKeypad(
                 onDigit = { d ->
                     errorText = ""
-                    if (enteredPin.length < 10) {
-                        enteredPin += d
-                    }
+                    if (enteredPin.length < 10) enteredPin += d
                 },
                 onBackspace = {
                     errorText = ""
@@ -207,11 +197,6 @@ fun LockScreen(
     }
 }
 
-/**
- * PIN Setup / Change PIN Dialog:
- * - If existingPin is non-empty, Step 0 requires verifying the OLD PIN first!
- * - Uses dynamic dots and ✓ confirmation.
- */
 @Composable
 fun PinSetupDialog(
     existingPin: String? = null,
@@ -220,7 +205,6 @@ fun PinSetupDialog(
 ) {
     val s = LocalStrings.current
     val needsOldPin = !existingPin.isNullOrEmpty()
-    // 0 = verify old PIN, 1 = enter new PIN, 2 = confirm new PIN
     var step by remember { mutableIntStateOf(if (needsOldPin) 0 else 1) }
     var firstPin by remember { mutableStateOf("") }
     var currentInput by remember { mutableStateOf("") }
@@ -266,11 +250,77 @@ fun PinSetupDialog(
         1 -> s.setPinTitle
         else -> s.confirmPinTitle
     }
-    val subText = when (step) {
-        0 -> s.enterOldPinSub
-        else -> s.enterPinSub
-    }
+    val subText = if (step == 0) s.enterOldPinSub else s.enterPinSub
 
+    PinDialogShell(
+        title = titleText,
+        subtitle = subText,
+        pinLength = currentInput.length,
+        errorText = errorText,
+        onDismiss = onDismiss,
+        onDigit = { d ->
+            errorText = ""
+            if (currentInput.length < 10) currentInput += d
+        },
+        onBackspace = {
+            errorText = ""
+            if (currentInput.isNotEmpty()) currentInput = currentInput.dropLast(1)
+        },
+        onSubmit = { handleTick() }
+    )
+}
+
+/**
+ * Single-step current PIN verification dialog (used before disabling App Lock in Settings).
+ */
+@Composable
+fun VerifyPinDialog(
+    expectedPin: String,
+    subtitle: String,
+    onDismiss: () -> Unit,
+    onVerified: () -> Unit
+) {
+    val s = LocalStrings.current
+    var currentInput by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf("") }
+
+    PinDialogShell(
+        title = s.enterOldPinTitle,
+        subtitle = subtitle,
+        pinLength = currentInput.length,
+        errorText = errorText,
+        onDismiss = onDismiss,
+        onDigit = { d ->
+            errorText = ""
+            if (currentInput.length < 10) currentInput += d
+        },
+        onBackspace = {
+            errorText = ""
+            if (currentInput.isNotEmpty()) currentInput = currentInput.dropLast(1)
+        },
+        onSubmit = {
+            if (currentInput == expectedPin) {
+                onVerified()
+            } else {
+                errorText = s.wrongPin
+                currentInput = ""
+            }
+        }
+    )
+}
+
+@Composable
+private fun PinDialogShell(
+    title: String,
+    subtitle: String,
+    pinLength: Int,
+    errorText: String,
+    onDismiss: () -> Unit,
+    onDigit: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    val s = LocalStrings.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -304,14 +354,14 @@ fun PinSetupDialog(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(titleText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(subText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 Spacer(modifier = Modifier.height(18.dp))
 
                 DynamicPinDotsBox(
-                    pinLength = currentInput.length,
+                    pinLength = pinLength,
                     hint = s.enterPinHint,
                     hasError = errorText.isNotEmpty()
                 )
@@ -327,15 +377,9 @@ fun PinSetupDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 BuiltInPinKeypad(
-                    onDigit = { d ->
-                        errorText = ""
-                        if (currentInput.length < 10) currentInput += d
-                    },
-                    onBackspace = {
-                        errorText = ""
-                        if (currentInput.isNotEmpty()) currentInput = currentInput.dropLast(1)
-                    },
-                    onSubmit = { handleTick() }
+                    onDigit = onDigit,
+                    onBackspace = onBackspace,
+                    onSubmit = onSubmit
                 )
             }
         }

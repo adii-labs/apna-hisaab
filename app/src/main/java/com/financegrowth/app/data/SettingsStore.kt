@@ -28,7 +28,8 @@ data class UserSettings(
     val monthlyBudget: Double = 0.0,
     val appLockEnabled: Boolean = false,
     val appPasscode: String = "",
-    val biometricEnabled: Boolean = false
+    val biometricEnabled: Boolean = false,
+    val hideBalance: Boolean = false
 )
 
 class SettingsStore(private val context: Context) {
@@ -41,6 +42,7 @@ class SettingsStore(private val context: Context) {
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val APP_PASSCODE = stringPreferencesKey("app_passcode")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
+        val HIDE_BALANCE = booleanPreferencesKey("hide_balance")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -60,7 +62,8 @@ class SettingsStore(private val context: Context) {
             monthlyBudget = prefs[Keys.MONTHLY_BUDGET] ?: 0.0,
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
             appPasscode = prefs[Keys.APP_PASSCODE] ?: "",
-            biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false
+            biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
+            hideBalance = prefs[Keys.HIDE_BALANCE] ?: false
         )
     }
 
@@ -90,5 +93,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setBiometricEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.BIOMETRIC_ENABLED] = enabled }
+    }
+
+    suspend fun setHideBalance(hide: Boolean) {
+        context.dataStore.edit { it[Keys.HIDE_BALANCE] = hide }
     }
 }

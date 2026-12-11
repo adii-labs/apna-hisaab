@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -77,11 +79,18 @@ private enum class PeriodMode {
     ALL_TIME, MULTI_MONTH, SINGLE_DAY, DATE_RANGE
 }
 
+private enum class SortMode {
+    NEWEST, OLDEST, HIGH_AMOUNT, LOW_AMOUNT
+}
+
 @Composable
 fun HistoryScreen(
     transactions: List<TransactionEntity>,
     sources: List<SourceEntity>,
+    initialSourceFilterId: Long? = null,
+    onConsumeInitialSource: () -> Unit = {},
     onEditTransaction: (TransactionEntity) -> Unit,
+    onDeleteTransactions: (List<TransactionEntity>, Boolean) -> Unit,
     onOpenUdhaar: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -94,15 +103,29 @@ fun HistoryScreen(
     var rangeStartMillis by remember { mutableLongStateOf(System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000) }
     var rangeEndMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    var typeFilter by remember { mutableStateOf("ALL") } // ALL, INCOME, EXPENSE, TRANSFER, UDHAAR
+    var typeFilter by remember { mutableStateOf("ALL") }
     var sourceFilterId by remember { mutableStateOf<Long?>(null) }
+    var sortMode by remember { mutableStateOf(SortMode.NEWEST) }
+
+    LaunchedEffect(initialSourceFilterId) {
+        if (initialSourceFilterId != null) {
+            sourceFilterId = initialSourceFilterId
+            onConsumeInitialSource()
+        }
+    }
 
     var periodMenuOpen by remember { mutableStateOf(false) }
     var typeMenuOpen by remember { mutableStateOf(false) }
     var sourceMenuOpen by remember { mutableStateOf(false) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
 
     var showMultiMonthDialog by remember { mutableStateOf(false) }
     var showDateRangeDialog by remember { mutableStateOf(false) }
+
+    // Long-press multi-select state
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    val inSelectionMode = selectedIds.isNotEmpty()
 
     fun openSingleDayPicker() {
         val cal = Calendar.getInstance().apply { timeInMillis = singleDayMillis }
@@ -122,12 +145,12 @@ fun HistoryScreen(
         ).show()
     }
 
-    val filtered = remember(
+    val filteredAndSorted = remember(
         transactions, searchQuery, periodMode, selectedMonthKeys,
-        singleDayMillis, rangeStartMillis, rangeEndMillis, typeFilter, sourceFilterId
+        singleDayMillis, rangeStartMillis, rangeEndMillis, typeFilter, sourceFilterId, sortMode
     ) {
         val q = searchQuery.trim().lowercase()
-        transactions.filter { tx ->
+        val matched = transactions.filter { tx ->
             val matchesSearch = if (q.isEmpty()) true else {
                 tx.title.lowercase().contains(q) ||
                     tx.sourceName.lowercase().contains(q) ||
@@ -164,17 +187,42 @@ fun HistoryScreen(
 
             matchesSearch && matchesPeriod && matchesType && matchesSource
         }
+
+        when (sortMode) {
+            SortMode.NEWEST -> matched.sortedWith(compareByDescending<TransactionEntity> { it.dateMillis }.thenByDescending { it.createdAt })
+            SortMode.OLDEST -> matched.sortedWith(compareBy<TransactionEntity> { it.dateMillis }.thenBy { it.createdAt })
+            SortMode.HIGH_AMOUNT -> matched.sortedByDescending { it.amount }
+            SortMode.LOW_AMOUNT -> matched.sortedBy { it.amount }
+        }
     }
 
-    val filteredIncome = remember(filtered) {
-        filtered.filter { it.type == TxType.INCOME }.sumOf { it.amount }
-    }
-    val filteredExpense = remember(filtered) {
-        filtered.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
+    val selectedTxList = remember(filteredAndSorted, selectedIds) {
+        filteredAndSorted.filter { it.id in selectedIds }
     }
 
-    val categoryBreakdown = remember(filtered) {
-        filtered
+    // Group by Month (Google Files style) when sorted by Date
+    val shouldGroupByMonth = sortMode == SortMode.NEWEST || sortMode == SortMode.OLDEST
+    val groupedByMonth = remember(filteredAndSorted, shouldGroupByMonth, s.isHindi) {
+        if (!shouldGroupByMonth) emptyList()
+        else {
+            val map = LinkedHashMap<String, MutableList<TransactionEntity>>()
+            for (tx in filteredAndSorted) {
+                val label = Formatters.formatMonthYearFromMillis(tx.dateMillis, s.isHindi)
+                map.getOrPut(label) { mutableListOf() }.add(tx)
+            }
+            map.entries.map { it.key to it.value.toList() }
+        }
+    }
+
+    val filteredIncome = remember(filteredAndSorted) {
+        filteredAndSorted.filter { it.type == TxType.INCOME }.sumOf { it.amount }
+    }
+    val filteredExpense = remember(filteredAndSorted) {
+        filteredAndSorted.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
+    }
+
+    val categoryBreakdown = remember(filteredAndSorted) {
+        filteredAndSorted
             .filter { it.type == TxType.EXPENSE }
             .groupBy { it.category }
             .map { (catId, list) -> catId to list.sumOf { it.amount } }
@@ -207,42 +255,54 @@ fun HistoryScreen(
         sources.firstOrNull { it.id == id }?.name
     } ?: s.filterSource
 
-    val hasActiveFilters = searchQuery.isNotBlank() || periodMode != PeriodMode.ALL_TIME || typeFilter != "ALL" || sourceFilterId != null
+    val hasActiveFilters = searchQuery.isNotBlank() || periodMode != PeriodMode.ALL_TIME ||
+        typeFilter != "ALL" || sourceFilterId != null || sortMode != SortMode.NEWEST
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Search Bar
+        // 1. Multi-Select Action Bar OR Search Bar
         item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(s.searchPlaceholder) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = null)
+            if (inSelectionMode) {
+                SelectionActionBar(
+                    selectedCount = selectedTxList.size,
+                    selectedTotalAmount = selectedTxList.sumOf { it.amount },
+                    onSelectAll = { selectedIds = filteredAndSorted.map { it.id }.toSet() },
+                    onDeleteClick = { showDeleteDialog = true },
+                    onClearSelection = { selectedIds = emptySet() }
+                )
+            } else {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(s.searchPlaceholder) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = null)
+                            }
                         }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
-        // 2. Clean 1-Row 3-Dropdown Filter Bar (Period ▾ | Type ▾ | Source ▾)
+        // 2. Clean 1-Row Filter + Sort Bar (Period ▾ | Type ▾ | Source ▾ | Sort ↕)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Period Dropdown
-                    Box(modifier = Modifier.weight(1.15f)) {
+                    Box(modifier = Modifier.weight(1.1f)) {
                         FilterDropdownPill(
                             text = periodButtonLabel,
                             active = periodMode != PeriodMode.ALL_TIME,
@@ -282,7 +342,7 @@ fun HistoryScreen(
                     }
 
                     // Type Dropdown
-                    Box(modifier = Modifier.weight(0.95f)) {
+                    Box(modifier = Modifier.weight(0.9f)) {
                         FilterDropdownPill(
                             text = typeButtonLabel,
                             active = typeFilter != "ALL",
@@ -309,7 +369,7 @@ fun HistoryScreen(
                     }
 
                     // Source Dropdown
-                    Box(modifier = Modifier.weight(1f)) {
+                    Box(modifier = Modifier.weight(0.95f)) {
                         FilterDropdownPill(
                             text = sourceButtonLabel,
                             active = sourceFilterId != null,
@@ -334,6 +394,50 @@ fun HistoryScreen(
                             }
                         }
                     }
+
+                    // Compact Sort Button (↕)
+                    Box {
+                        val sortActive = sortMode != SortMode.NEWEST
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (sortActive) BrandBlue else MaterialTheme.colorScheme.surface)
+                                .border(1.dp, if (sortActive) BrandBlue else MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                                .clickable { sortMenuOpen = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SwapVert,
+                                contentDescription = s.sortLabel,
+                                tint = if (sortActive) Color.White else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                            val sortOptions = listOf(
+                                SortMode.NEWEST to s.sortNewest,
+                                SortMode.OLDEST to s.sortOldest,
+                                SortMode.HIGH_AMOUNT to s.sortHighAmount,
+                                SortMode.LOW_AMOUNT to s.sortLowAmount
+                            )
+                            sortOptions.forEach { (mode, label) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = label,
+                                            fontWeight = if (sortMode == mode) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (sortMode == mode) BrandBlue else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    },
+                                    onClick = {
+                                        sortMode = mode
+                                        sortMenuOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (hasActiveFilters) {
@@ -348,6 +452,7 @@ fun HistoryScreen(
                                 selectedMonthKeys = emptySet()
                                 typeFilter = "ALL"
                                 sourceFilterId = null
+                                sortMode = SortMode.NEWEST
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) {
@@ -403,7 +508,6 @@ fun HistoryScreen(
                             fontWeight = FontWeight.Bold
                         )
 
-                        // Segmented Color Bar
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -422,7 +526,6 @@ fun HistoryScreen(
                             }
                         }
 
-                        // Top 5 Category Rows
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             categoryBreakdown.take(5).forEach { (catId, amt) ->
                                 val catMeta = Formatters.categoryMetaFor(catId)
@@ -468,7 +571,7 @@ fun HistoryScreen(
                     try {
                         val file = PdfReportGenerator.generateReport(
                             context = context,
-                            transactions = filtered,
+                            transactions = filteredAndSorted,
                             filterLabel = "$periodButtonLabel | $typeButtonLabel | $sourceButtonLabel",
                             isHindi = s.isHindi
                         )
@@ -495,8 +598,8 @@ fun HistoryScreen(
             }
         }
 
-        // 6. Transaction List
-        if (filtered.isEmpty()) {
+        // 6. Transaction List (Google Files-style Month Headers when sorted by Date; flat list when sorted by Amount)
+        if (filteredAndSorted.isEmpty()) {
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
@@ -511,16 +614,81 @@ fun HistoryScreen(
                     )
                 }
             }
+        } else if (shouldGroupByMonth) {
+            groupedByMonth.forEach { (monthLabel, groupItems) ->
+                val groupInc = groupItems.filter { it.type == TxType.INCOME }.sumOf { it.amount }
+                val groupExp = groupItems.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
+                item(key = "hdr_$monthLabel") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 2.dp, start = 2.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = monthLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (groupInc > 0.0) {
+                                Text(
+                                    text = "+${Formatters.formatRupee(groupInc)}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = IncomeGreen
+                                )
+                            }
+                            if (groupExp > 0.0) {
+                                Text(
+                                    text = "-${Formatters.formatRupee(groupExp)}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ExpenseRed
+                                )
+                            }
+                        }
+                    }
+                }
+                items(groupItems, key = { it.id }) { tx ->
+                    val isSelected = tx.id in selectedIds
+                    TransactionRowItem(
+                        tx = tx,
+                        isSelected = isSelected,
+                        onClick = {
+                            if (inSelectionMode) {
+                                selectedIds = if (isSelected) selectedIds - tx.id else selectedIds + tx.id
+                            } else if (tx.type == TxType.UDHAAR_IN || tx.type == TxType.UDHAAR_OUT) {
+                                onOpenUdhaar()
+                            } else {
+                                onEditTransaction(tx)
+                            }
+                        },
+                        onLongClick = {
+                            selectedIds = if (isSelected) selectedIds - tx.id else selectedIds + tx.id
+                        }
+                    )
+                }
+            }
         } else {
-            items(filtered, key = { it.id }) { tx ->
+            items(filteredAndSorted, key = { it.id }) { tx ->
+                val isSelected = tx.id in selectedIds
                 TransactionRowItem(
                     tx = tx,
+                    isSelected = isSelected,
                     onClick = {
-                        if (tx.type == TxType.UDHAAR_IN || tx.type == TxType.UDHAAR_OUT) {
+                        if (inSelectionMode) {
+                            selectedIds = if (isSelected) selectedIds - tx.id else selectedIds + tx.id
+                        } else if (tx.type == TxType.UDHAAR_IN || tx.type == TxType.UDHAAR_OUT) {
                             onOpenUdhaar()
                         } else {
                             onEditTransaction(tx)
                         }
+                    },
+                    onLongClick = {
+                        selectedIds = if (isSelected) selectedIds - tx.id else selectedIds + tx.id
                     }
                 )
             }
@@ -529,7 +697,20 @@ fun HistoryScreen(
         item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 
-    // Multi-Month Picker Dialog (user can pick 1, 2, 3, or any combination of months across years)
+    if (showDeleteDialog && selectedTxList.isNotEmpty()) {
+        val allUdhaar = selectedTxList.all { it.type == TxType.UDHAAR_IN || it.type == TxType.UDHAAR_OUT }
+        DeleteWithBalanceOptionDialog(
+            itemCount = selectedTxList.size,
+            defaultUpdateBalance = !allUdhaar,
+            onDismiss = { showDeleteDialog = false },
+            onConfirm = { updateBal ->
+                showDeleteDialog = false
+                onDeleteTransactions(selectedTxList, updateBal)
+                selectedIds = emptySet()
+            }
+        )
+    }
+
     if (showMultiMonthDialog) {
         MultiMonthPickerDialog(
             initialSelected = selectedMonthKeys,
@@ -542,7 +723,6 @@ fun HistoryScreen(
         )
     }
 
-    // Date Range Dialog (From -> To)
     if (showDateRangeDialog) {
         DateRangePickerDialog(
             initialStart = rangeStartMillis,
@@ -571,18 +751,19 @@ private fun FilterDropdownPill(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(40.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .border(1.dp, borderColor, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
             text = text,
             color = fg,
-            fontSize = 12.5.sp,
+            fontSize = 12.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

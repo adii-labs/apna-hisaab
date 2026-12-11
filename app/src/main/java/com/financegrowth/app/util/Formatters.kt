@@ -103,6 +103,11 @@ object Formatters {
         return "${formatMonthShort(monthZeroBased, isHindi)} $year"
     }
 
+    fun formatMonthYearFromMillis(millis: Long, isHindi: Boolean): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        return formatMonthYear(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), isHindi)
+    }
+
     fun yearMonthKey(millis: Long): String {
         val cal = Calendar.getInstance().apply { timeInMillis = millis }
         return "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.MONTH)}"
@@ -127,9 +132,32 @@ object Formatters {
         return startOfDayMillis(millis1) == startOfDayMillis(millis2)
     }
 
+    fun isToday(millis: Long): Boolean {
+        return isSameDay(millis, System.currentTimeMillis())
+    }
+
     fun isInCurrentMonth(millis: Long): Boolean {
         val now = Calendar.getInstance()
         return yearMonthKey(millis) == makeYearMonthKey(now.get(Calendar.YEAR), now.get(Calendar.MONTH))
+    }
+
+    /**
+     * Evaluates simple addition expressions like "45+120+35" -> 200.0 for quick shop entries.
+     */
+    fun evalPlusExpression(raw: String): Double? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val parts = trimmed.split("+")
+        var total = 0.0
+        var hasAny = false
+        for (p in parts) {
+            val s = p.trim()
+            if (s.isEmpty()) continue
+            val v = s.toDoubleOrNull() ?: return null
+            total += v
+            hasAny = true
+        }
+        return if (hasAny) total else null
     }
 
     /**

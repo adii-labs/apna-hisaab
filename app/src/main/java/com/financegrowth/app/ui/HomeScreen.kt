@@ -1,9 +1,11 @@
 package com.financegrowth.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,22 +29,31 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,7 +66,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.financegrowth.app.R
-import com.financegrowth.app.data.SourceEntity
 import com.financegrowth.app.data.TransactionEntity
 import com.financegrowth.app.data.TxType
 import com.financegrowth.app.ui.theme.BrandBlue
@@ -78,23 +88,52 @@ fun HomeScreen(
     sourcesWithBalance: List<SourceWithBalance>,
     transactions: List<TransactionEntity>,
     monthlyBudget: Double,
+    hideBalance: Boolean,
+    onToggleHideBalance: () -> Unit,
     onAddSource: () -> Unit,
-    onEditSource: (SourceEntity) -> Unit,
+    onEditSource: (SourceWithBalance) -> Unit,
+    onOpenSourceHistory: (Long) -> Unit,
     onQuickAction: (String) -> Unit,
     onEditTransaction: (TransactionEntity) -> Unit,
+    onDeleteTransactions: (List<TransactionEntity>, Boolean) -> Unit,
     onOpenUdhaar: () -> Unit,
     onOpenHistory: () -> Unit,
     onEditBudget: () -> Unit
 ) {
     val s = LocalStrings.current
-    val recentTx = transactions.take(6)
+    val recentTx = remember(transactions) { transactions.take(8) }
+
+    // 0 = Today, 1 = This Month, 2 = All Time
+    var summaryPeriod by remember { mutableIntStateOf(1) }
+
+    // Multi-select state for recent transactions
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    val inSelectionMode = selectedIds.isNotEmpty()
+
+    val selectedTxList = remember(recentTx, selectedIds) {
+        recentTx.filter { it.id in selectedIds }
+    }
+
+    val shownIncome = when (summaryPeriod) {
+        0 -> summary.todayIncome
+        1 -> summary.currentMonthIncome
+        else -> summary.totalIncome
+    }
+    val shownExpense = when (summaryPeriod) {
+        0 -> summary.todayExpense
+        1 -> summary.currentMonthExpense
+        else -> summary.totalExpense
+    }
+
+    fun maskOrFormat(amount: Double): String = if (hideBalance) "₹•••••" else Formatters.formatRupee(amount)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Royal Blue Hero Card + Tinted Income/Expense Sub-Cards
+        // 1. Royal Blue Hero Card with Eye (Hide Balance) button + Today / Month / All Time Stat Cards
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
@@ -105,30 +144,77 @@ fun HomeScreen(
                         .padding(horizontal = 18.dp, vertical = 18.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_app_logo),
-                            contentDescription = "Finance Growth",
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
-                        Column {
-                            Text(
-                                text = s.totalBalance,
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_app_logo),
+                                contentDescription = "Finance Growth",
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(RoundedCornerShape(14.dp))
                             )
+                            Column {
+                                Text(
+                                    text = s.totalBalance,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = maskOrFormat(summary.totalBalance),
+                                    color = Color.White,
+                                    fontSize = 29.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = onToggleHideBalance) {
+                            Icon(
+                                imageVector = if (hideBalance) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.9f)
+                            )
+                        }
+                    }
+                }
+
+                // Today | This Month | All Time segmented switcher
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val periodLabels = listOf(s.periodToday, s.periodMonth, s.periodAll)
+                    periodLabels.forEachIndexed { idx, label ->
+                        val active = summaryPeriod == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (active) BrandBlue else Color.Transparent)
+                                .clickable { summaryPeriod = idx }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = Formatters.formatRupee(summary.totalBalance),
-                                color = Color.White,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = label,
+                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
                             )
                         }
                     }
@@ -140,14 +226,14 @@ fun HomeScreen(
                 ) {
                     HeroStatCard(
                         title = s.totalIncome,
-                        amount = Formatters.formatRupee(summary.totalIncome),
+                        amount = maskOrFormat(shownIncome),
                         icon = Icons.Default.ArrowUpward,
                         accent = IncomeGreen,
                         modifier = Modifier.weight(1f)
                     )
                     HeroStatCard(
                         title = s.totalExpense,
-                        amount = Formatters.formatRupee(summary.totalExpense),
+                        amount = maskOrFormat(shownExpense),
                         icon = Icons.Default.ArrowDownward,
                         accent = ExpenseRed,
                         modifier = Modifier.weight(1f)
@@ -156,7 +242,7 @@ fun HomeScreen(
             }
         }
 
-        // 2. My Sources Section
+        // 2. My Sources Section (Tap card = Source Passbook in History; Tap pencil = Edit Source)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -224,7 +310,9 @@ fun HomeScreen(
                         sourcesWithBalance.forEach { item ->
                             CompactSourceCard(
                                 item = item,
-                                onClick = { onEditSource(item.source) }
+                                hideBalance = hideBalance,
+                                onOpenHistory = { onOpenSourceHistory(item.source.id) },
+                                onEdit = { onEditSource(item) }
                             )
                         }
                     }
@@ -262,7 +350,7 @@ fun HomeScreen(
             }
         }
 
-        // 4. Compact Udhaar Due Reminder Banner (only when urgent due items exist)
+        // 4. Compact Udhaar Due Reminder Banner
         if (udhaarSummary.urgentDueCount > 0) {
             item {
                 Row(
@@ -302,7 +390,7 @@ fun HomeScreen(
             }
         }
 
-        // 5. Monthly Budget Progress Card (if budget > 0)
+        // 5. Monthly Budget Progress Card
         if (monthlyBudget > 0.0) {
             item {
                 val ratio = (summary.currentMonthExpense / monthlyBudget).toFloat().coerceIn(0f, 1f)
@@ -362,21 +450,40 @@ fun HomeScreen(
             }
         }
 
-        // 6. Recent Transactions Header
+        // 6. Recent Transactions Header OR Multi-Select Action Bar
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = s.recentTransactions,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+            if (inSelectionMode) {
+                SelectionActionBar(
+                    selectedCount = selectedTxList.size,
+                    selectedTotalAmount = selectedTxList.sumOf { it.amount },
+                    onSelectAll = { selectedIds = recentTx.map { it.id }.toSet() },
+                    onDeleteClick = { showDeleteDialog = true },
+                    onClearSelection = { selectedIds = emptySet() }
                 )
-                if (transactions.isNotEmpty()) {
-                    TextButton(onClick = onOpenHistory) {
-                        Text(s.seeAll, fontWeight = FontWeight.SemiBold)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = s.recentTransactions,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (recentTx.isNotEmpty()) {
+                            Text(
+                                text = s.longPressHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (transactions.isNotEmpty()) {
+                        TextButton(onClick = onOpenHistory) {
+                            Text(s.seeAll, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -399,20 +506,41 @@ fun HomeScreen(
             }
         } else {
             items(recentTx, key = { it.id }) { tx ->
+                val isSelected = tx.id in selectedIds
                 TransactionRowItem(
                     tx = tx,
+                    isSelected = isSelected,
                     onClick = {
-                        if (tx.type == TxType.UDHAAR_IN || tx.type == TxType.UDHAAR_OUT) {
+                        if (inSelectionMode) {
+                            selectedIds = if (isSelected) selectedIds - tx.id else selectedIds + tx.id
+                        } else if (tx.type == TxType.UDHAAR_IN || tx.type == TxType.UDHAAR_OUT) {
                             onOpenUdhaar()
                         } else {
                             onEditTransaction(tx)
                         }
+                    },
+                    onLongClick = {
+                        selectedIds = if (isSelected) selectedIds - tx.id else selectedIds + tx.id
                     }
                 )
             }
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+
+    if (showDeleteDialog && selectedTxList.isNotEmpty()) {
+        val allUdhaar = selectedTxList.all { it.type == TxType.UDHAAR_IN || it.type == TxType.UDHAAR_OUT }
+        DeleteWithBalanceOptionDialog(
+            itemCount = selectedTxList.size,
+            defaultUpdateBalance = !allUdhaar,
+            onDismiss = { showDeleteDialog = false },
+            onConfirm = { updateBal ->
+                showDeleteDialog = false
+                onDeleteTransactions(selectedTxList, updateBal)
+                selectedIds = emptySet()
+            }
+        )
     }
 }
 
@@ -465,46 +593,66 @@ fun HeroStatCard(
 @Composable
 private fun CompactSourceCard(
     item: SourceWithBalance,
-    onClick: () -> Unit
+    hideBalance: Boolean,
+    onOpenHistory: () -> Unit,
+    onEdit: () -> Unit
 ) {
-    Column(
+    Box(
         modifier = Modifier
-            .width(104.dp)
+            .width(108.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .clickable(onClick = onOpenHistory)
     ) {
-        SourceBadge(
-            iconKey = item.source.iconKey,
-            colorHex = item.source.colorHex,
-            name = item.source.name,
-            size = 40.dp
-        )
-        Text(
-            text = item.source.name,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = Formatters.formatRupee(item.currentBalance),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (item.currentBalance < 0) ExpenseRed else MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Icon(
-            imageVector = Icons.Default.Edit,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-            modifier = Modifier.size(13.dp)
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SourceBadge(
+                iconKey = item.source.iconKey,
+                colorHex = item.source.colorHex,
+                name = item.source.name,
+                size = 40.dp
+            )
+            Text(
+                text = item.source.name,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (hideBalance) "₹••••" else Formatters.formatRupee(item.currentBalance),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (item.currentBalance < 0) ExpenseRed else MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Top-right Edit pencil button (opens Edit Source dialog)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                .clickable(onClick = onEdit),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "Edit",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp)
+            )
+        }
     }
 }
 
@@ -536,10 +684,13 @@ private fun QuickActionTile(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransactionRowItem(
     tx: TransactionEntity,
-    onClick: () -> Unit
+    isSelected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val catMeta = Formatters.categoryMetaFor(tx.category)
@@ -588,13 +739,16 @@ fun TransactionRowItem(
         tx.sourceName
     }
 
+    val rowBg = if (isSelected) BrandBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+    val rowBorder = if (isSelected) BrandBlue else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .background(rowBg)
+            .border(if (isSelected) 1.5.dp else 1.dp, rowBorder, RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -603,10 +757,15 @@ fun TransactionRowItem(
             modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(badgeColor.copy(alpha = 0.16f)),
+                .background(if (isSelected) BrandBlue else badgeColor.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(imageVector = badgeIcon, contentDescription = null, tint = badgeColor, modifier = Modifier.size(21.dp))
+            Icon(
+                imageVector = if (isSelected) Icons.Default.CheckCircle else badgeIcon,
+                contentDescription = null,
+                tint = if (isSelected) Color.White else badgeColor,
+                modifier = Modifier.size(21.dp)
+            )
         }
 
         Column(modifier = Modifier.weight(1f)) {

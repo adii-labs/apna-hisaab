@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -65,21 +65,26 @@ import com.financegrowth.app.ui.theme.IncomeGreen
 import com.financegrowth.app.ui.theme.TransferBlue
 import com.financegrowth.app.util.Formatters
 import com.financegrowth.app.util.LocalStrings
+import com.financegrowth.app.viewmodel.SourceWithBalance
 import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditTransactionSheet(
-    sources: List<SourceEntity>,
+    sourcesWithBalance: List<SourceWithBalance>,
+    recentExpenseTitles: List<String>,
+    recentIncomeTitles: List<String>,
     initialType: String = TxType.EXPENSE,
     existing: TransactionEntity? = null,
     onDismiss: () -> Unit,
     onSave: (TransactionEntity) -> Unit,
-    onDelete: ((TransactionEntity) -> Unit)? = null
+    onDeleteWithOption: ((TransactionEntity, Boolean) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sources = remember(sourcesWithBalance) { sourcesWithBalance.map { it.source } }
+    val balanceMap = remember(sourcesWithBalance) { sourcesWithBalance.associate { it.source.id to it.currentBalance } }
 
     var txType by remember {
         mutableStateOf(
@@ -99,6 +104,7 @@ fun AddEditTransactionSheet(
     var title by remember { mutableStateOf(existing?.title ?: "") }
     var note by remember { mutableStateOf(existing?.note ?: "") }
     var dateMillis by remember { mutableLongStateOf(existing?.dateMillis ?: System.currentTimeMillis()) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     val defaultFrom = remember(sources, existing) {
         sources.firstOrNull { it.id == existing?.sourceId } ?: sources.firstOrNull()
@@ -122,6 +128,7 @@ fun AddEditTransactionSheet(
         )
     }
     var amountError by remember { mutableStateOf(false) }
+    val evaluatedAmount = remember(amountText) { Formatters.evalPlusExpression(amountText) }
 
     fun openDatePicker() {
         val cal = Calendar.getInstance().apply { timeInMillis = dateMillis }
@@ -197,27 +204,36 @@ fun AddEditTransactionSheet(
                 )
             }
 
-            // Amount Input
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { input ->
-                    val cleaned = input.filter { it.isDigit() || it == '.' }
-                    if (cleaned.count { it == '.' } <= 1) {
+            // Amount Input (supports quick + sums like 45+120+35)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { input ->
+                        val cleaned = input.filter { it.isDigit() || it == '.' || it == '+' }
                         amountText = cleaned
                         amountError = false
-                    }
-                },
-                label = { Text(s.amountLabel) },
-                placeholder = { Text("0") },
-                isError = amountError,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+                    },
+                    label = { Text(s.amountLabel) },
+                    placeholder = { Text(s.amountHintPlus) },
+                    isError = amountError,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (amountText.contains("+") && evaluatedAmount != null && evaluatedAmount > 0.0) {
+                    Text(
+                        text = "= ${Formatters.formatRupee(evaluatedAmount)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = IncomeGreen,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+            }
 
-            // Primary Source Selector
+            // Primary Source Selector (with live balance shown!)
             val sourceLabel = when (txType) {
                 TxType.INCOME -> s.incomeSource
                 TxType.TRANSFER -> s.fromSource
@@ -227,6 +243,7 @@ fun AddEditTransactionSheet(
                 label = sourceLabel,
                 selected = selectedFrom,
                 sources = sources,
+                balanceMap = balanceMap,
                 expanded = fromMenuExpanded,
                 onExpandedChange = { fromMenuExpanded = it },
                 onSelect = { chosen ->
@@ -243,13 +260,14 @@ fun AddEditTransactionSheet(
                     label = s.toSource,
                     selected = selectedTo,
                     sources = sources.filter { it.id != selectedFrom?.id },
+                    balanceMap = balanceMap,
                     expanded = toMenuExpanded,
                     onExpandedChange = { toMenuExpanded = it },
                     onSelect = { selectedTo = it }
                 )
             }
 
-            // Purpose / Person
+            // Purpose / Person + 1-Tap Recent Title Suggestions
             val purposeLabel = when (txType) {
                 TxType.INCOME -> s.purposeIncome
                 TxType.TRANSFER -> s.purposeTransfer
@@ -270,7 +288,35 @@ fun AddEditTransactionSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Circular Colored Category Icons (for Income & Expense)
+            val suggestions = when (txType) {
+                TxType.EXPENSE -> recentExpenseTitles
+                TxType.INCOME -> recentIncomeTitles
+                else -> emptyList()
+            }
+            if (suggestions.isNotEmpty() && existing == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.recentSuggestions,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    suggestions.forEach { sug ->
+                        FilterChip(
+                            selected = title.equals(sug, ignoreCase = true),
+                            onClick = { title = sug },
+                            label = { Text(sug, fontSize = 12.sp) }
+                        )
+                    }
+                }
+            }
+
+            // Circular Colored Category Icons (Income & Expense)
             if (txType != TxType.TRANSFER) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -371,7 +417,6 @@ fun AddEditTransactionSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Action Buttons
             val buttonColor = when (txType) {
                 TxType.INCOME -> IncomeGreen
                 TxType.TRANSFER -> TransferBlue
@@ -382,9 +427,9 @@ fun AddEditTransactionSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (existing != null && onDelete != null) {
+                if (existing != null && onDeleteWithOption != null) {
                     OutlinedButton(
-                        onClick = { onDelete(existing); onDismiss() },
+                        onClick = { showDeleteDialog = true },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = ExpenseRed),
                         modifier = Modifier.height(52.dp)
@@ -395,7 +440,7 @@ fun AddEditTransactionSheet(
 
                 Button(
                     onClick = {
-                        val amt = amountText.toDoubleOrNull()
+                        val amt = evaluatedAmount
                         val from = selectedFrom
                         if (amt == null || amt <= 0.0 || from == null) {
                             amountError = true
@@ -443,6 +488,19 @@ fun AddEditTransactionSheet(
             }
         }
     }
+
+    if (showDeleteDialog && existing != null && onDeleteWithOption != null) {
+        DeleteWithBalanceOptionDialog(
+            itemCount = 1,
+            defaultUpdateBalance = true,
+            onDismiss = { showDeleteDialog = false },
+            onConfirm = { updateBal ->
+                showDeleteDialog = false
+                onDeleteWithOption(existing, updateBal)
+                onDismiss()
+            }
+        )
+    }
 }
 
 @Composable
@@ -475,6 +533,7 @@ fun SourceSelectorField(
     label: String,
     selected: SourceEntity?,
     sources: List<SourceEntity>,
+    balanceMap: Map<Long, Double> = emptyMap(),
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (SourceEntity) -> Unit
@@ -508,10 +567,15 @@ fun SourceSelectorField(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    val balSuffix = selected?.let { sel ->
+                        balanceMap[sel.id]?.let { " • ${Formatters.formatRupee(it)}" } ?: ""
+                    } ?: ""
                     Text(
-                        text = selected?.name ?: "—",
+                        text = (selected?.name ?: "—") + balSuffix,
                         style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -535,7 +599,8 @@ fun SourceSelectorField(
                                 name = src.name,
                                 size = 28.dp
                             )
-                            Text(src.name, fontWeight = FontWeight.Medium)
+                            val balText = balanceMap[src.id]?.let { " (${Formatters.formatRupee(it)})" } ?: ""
+                            Text("${src.name}$balText", fontWeight = FontWeight.Medium)
                         }
                     },
                     onClick = {

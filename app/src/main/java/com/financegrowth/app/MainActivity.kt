@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.financegrowth.app.data.ThemeMode
 import com.financegrowth.app.ui.LanguageSelectionScreen
 import com.financegrowth.app.ui.LockScreen
@@ -40,12 +44,25 @@ class MainActivity : FragmentActivity() {
             val settingsOrNull by viewModel.settings.collectAsState()
             var unlockedThisSession by rememberSaveable { mutableStateOf(false) }
 
+            // Auto-lock when app goes to background (ignores screen rotation)
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, settingsOrNull?.appLockEnabled) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_STOP && !isChangingConfigurations) {
+                        if (settingsOrNull?.appLockEnabled == true && settingsOrNull?.appPasscode?.isNotBlank() == true) {
+                            unlockedThisSession = false
+                        }
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
             val activeTheme = settingsOrNull?.themeMode ?: ThemeMode.SYSTEM
 
             FinanceGrowthTheme(themeMode = activeTheme) {
                 val settings = settingsOrNull
                 if (settings == null) {
-                    // Wait for DataStore to load before deciding Language / Lock screen (prevents cold-start lock bypass)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()

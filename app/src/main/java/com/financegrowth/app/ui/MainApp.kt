@@ -35,13 +35,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import com.financegrowth.app.data.SourceEntity
 import com.financegrowth.app.data.ThemeMode
 import com.financegrowth.app.data.TransactionEntity
 import com.financegrowth.app.data.TxType
 import com.financegrowth.app.data.UserSettings
 import com.financegrowth.app.util.LocalStrings
 import com.financegrowth.app.viewmodel.MainViewModel
+import com.financegrowth.app.viewmodel.SourceWithBalance
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,13 +59,16 @@ fun MainApp(
     val udhaarList by viewModel.udhaarList.collectAsState()
     val summary by viewModel.summary.collectAsState()
     val udhaarSummary by viewModel.udhaarSummary.collectAsState()
+    val recentExpenseTitles by viewModel.recentExpenseTitles.collectAsState()
+    val recentIncomeTitles by viewModel.recentIncomeTitles.collectAsState()
 
     // 0 = Home, 1 = Udhaar, 2 = History, 3 = Settings
     var currentTab by remember { mutableIntStateOf(0) }
+    var pendingHistorySourceId by remember { mutableStateOf<Long?>(null) }
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
     var showSourceDialog by remember { mutableStateOf(false) }
-    var editingSource by remember { mutableStateOf<SourceEntity?>(null) }
+    var editingSourceWithBal by remember { mutableStateOf<SourceWithBalance?>(null) }
 
     var showTxSheet by remember { mutableStateOf(false) }
     var txSheetInitialType by remember { mutableStateOf(TxType.EXPENSE) }
@@ -79,7 +82,6 @@ fun MainApp(
         }
     }
 
-    // Smooth Back Button Handling: close overlays -> go Home -> double-back exit
     BackHandler {
         when {
             showTxSheet -> {
@@ -88,7 +90,7 @@ fun MainApp(
             }
             showSourceDialog -> {
                 showSourceDialog = false
-                editingSource = null
+                editingSourceWithBal = null
             }
             showBudgetDialog -> {
                 showBudgetDialog = false
@@ -185,18 +187,24 @@ fun MainApp(
                     sourcesWithBalance = sourcesWithBalance,
                     transactions = transactions,
                     monthlyBudget = settings.monthlyBudget,
+                    hideBalance = settings.hideBalance,
+                    onToggleHideBalance = { viewModel.setHideBalance(!settings.hideBalance) },
                     onAddSource = {
-                        editingSource = null
+                        editingSourceWithBal = null
                         showSourceDialog = true
                     },
-                    onEditSource = { src ->
-                        editingSource = src
+                    onEditSource = { swb ->
+                        editingSourceWithBal = swb
                         showSourceDialog = true
+                    },
+                    onOpenSourceHistory = { srcId ->
+                        pendingHistorySourceId = srcId
+                        currentTab = 2
                     },
                     onQuickAction = { type ->
                         if (sources.isEmpty()) {
                             Toast.makeText(context, s.addSourceFirstToast, Toast.LENGTH_SHORT).show()
-                            editingSource = null
+                            editingSourceWithBal = null
                             showSourceDialog = true
                         } else if (type == TxType.TRANSFER && sources.size < 2) {
                             Toast.makeText(context, s.needTwoSourcesToast, Toast.LENGTH_SHORT).show()
@@ -211,6 +219,9 @@ fun MainApp(
                         txSheetInitialType = tx.type
                         showTxSheet = true
                     },
+                    onDeleteTransactions = { list, updateBal ->
+                        viewModel.deleteTransactions(list, updateBal)
+                    },
                     onOpenUdhaar = { currentTab = 1 },
                     onOpenHistory = { currentTab = 2 },
                     onEditBudget = { showBudgetDialog = true }
@@ -219,13 +230,14 @@ fun MainApp(
                 1 -> UdhaarScreen(
                     udhaarList = udhaarList,
                     udhaarSummary = udhaarSummary,
-                    sources = sources,
-                    onAddUdhaar = { viewModel.addUdhaar(it) },
+                    sourcesWithBalance = sourcesWithBalance,
+                    onAddUdhaar = { rec, adjustBal -> viewModel.addUdhaar(rec, adjustBal) },
+                    onUpdateUdhaar = { viewModel.updateUdhaar(it) },
                     onSettleUdhaar = { rec, amt, src -> viewModel.settleUdhaar(rec, amt, src) },
-                    onDeleteUdhaar = { viewModel.deleteUdhaar(it) },
+                    onDeleteUdhaarRecords = { recs, updateBal -> viewModel.deleteUdhaarRecords(recs, updateBal) },
                     onNeedSourceToast = {
                         Toast.makeText(context, s.addSourceFirstToast, Toast.LENGTH_SHORT).show()
-                        editingSource = null
+                        editingSourceWithBal = null
                         showSourceDialog = true
                     }
                 )
@@ -233,10 +245,15 @@ fun MainApp(
                 2 -> HistoryScreen(
                     transactions = transactions,
                     sources = sources,
+                    initialSourceFilterId = pendingHistorySourceId,
+                    onConsumeInitialSource = { pendingHistorySourceId = null },
                     onEditTransaction = { tx ->
                         editingTx = tx
                         txSheetInitialType = tx.type
                         showTxSheet = true
+                    },
+                    onDeleteTransactions = { list, updateBal ->
+                        viewModel.deleteTransactions(list, updateBal)
                     },
                     onOpenUdhaar = { currentTab = 1 }
                 )
@@ -255,19 +272,22 @@ fun MainApp(
 
     if (showSourceDialog) {
         AddEditSourceDialog(
-            existing = editingSource,
+            existing = editingSourceWithBal?.source,
+            existingCurrentBalance = editingSourceWithBal?.currentBalance,
             onDismiss = {
                 showSourceDialog = false
-                editingSource = null
+                editingSourceWithBal = null
             },
-            onSave = { viewModel.saveSource(it) },
+            onSave = { src, desiredBal -> viewModel.saveSourceWithCurrentBalance(src, desiredBal) },
             onDelete = { viewModel.deleteSource(it) }
         )
     }
 
     if (showTxSheet) {
         AddEditTransactionSheet(
-            sources = sources,
+            sourcesWithBalance = sourcesWithBalance,
+            recentExpenseTitles = recentExpenseTitles,
+            recentIncomeTitles = recentIncomeTitles,
             initialType = txSheetInitialType,
             existing = editingTx,
             onDismiss = {
@@ -275,7 +295,7 @@ fun MainApp(
                 editingTx = null
             },
             onSave = { viewModel.saveTransaction(it) },
-            onDelete = { viewModel.deleteTransaction(it) }
+            onDeleteWithOption = { tx, updateBal -> viewModel.deleteTransactions(listOf(tx), updateBal) }
         )
     }
 

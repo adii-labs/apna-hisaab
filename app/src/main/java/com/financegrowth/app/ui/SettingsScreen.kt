@@ -79,6 +79,7 @@ fun SettingsScreen(
     val s = LocalStrings.current
     var showCreatePinDialog by remember { mutableStateOf(false) }
     var showChangePinDialog by remember { mutableStateOf(false) }
+    var showVerifyToDisableDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -96,7 +97,6 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
 
-                // 3-Tile Theme Switcher (System / Light / Dark)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -124,7 +124,6 @@ fun SettingsScreen(
                     )
                 }
 
-                // Language & Monthly Budget Card
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -133,7 +132,6 @@ fun SettingsScreen(
                         .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
                 ) {
                     Column {
-                        // Language Switcher Row
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -168,7 +166,6 @@ fun SettingsScreen(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
-                        // Monthly Budget Limit Row
                         SettingsClickRow(
                             icon = Icons.Default.AccountBalanceWallet,
                             iconTint = UdhaarPurple,
@@ -199,7 +196,6 @@ fun SettingsScreen(
                         .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
                 ) {
                     Column {
-                        // App PIN Lock Toggle
                         SettingsSwitchRow(
                             icon = Icons.Default.Lock,
                             iconTint = BrandBlue,
@@ -214,7 +210,11 @@ fun SettingsScreen(
                                         onSetAppLock(true, null)
                                     }
                                 } else {
-                                    onSetAppLock(false, null)
+                                    if (settings.appPasscode.isNotBlank()) {
+                                        showVerifyToDisableDialog = true
+                                    } else {
+                                        onSetAppLock(false, null)
+                                    }
                                 }
                             }
                         )
@@ -222,7 +222,6 @@ fun SettingsScreen(
                         if (settings.appLockEnabled && settings.appPasscode.isNotBlank()) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
-                            // Change PIN (requires old PIN verification first!)
                             SettingsClickRow(
                                 icon = Icons.Default.Key,
                                 iconTint = Color(0xFFF59E0B),
@@ -233,7 +232,6 @@ fun SettingsScreen(
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
-                            // Fingerprint / Biometric Unlock Toggle
                             SettingsSwitchRow(
                                 icon = Icons.Default.Fingerprint,
                                 iconTint = UdhaarPurple,
@@ -261,7 +259,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Info,
                     iconTint = BrandBlue,
                     title = "About Finance Growth",
-                    subtitle = "Version 4.0.0 • 100% Offline & Private",
+                    subtitle = "Version 1.0.0 • 100% Offline & Private",
                     onClick = { showAboutDialog = true }
                 )
             }
@@ -270,7 +268,6 @@ fun SettingsScreen(
         item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 
-    // Create PIN Dialog (first time)
     if (showCreatePinDialog) {
         PinSetupDialog(
             existingPin = null,
@@ -282,7 +279,6 @@ fun SettingsScreen(
         )
     }
 
-    // Change PIN Dialog (verifies OLD PIN first!)
     if (showChangePinDialog) {
         PinSetupDialog(
             existingPin = settings.appPasscode,
@@ -290,6 +286,18 @@ fun SettingsScreen(
             onPinConfirmed = { newPin ->
                 onSetAppLock(true, newPin)
                 showChangePinDialog = false
+            }
+        )
+    }
+
+    if (showVerifyToDisableDialog) {
+        VerifyPinDialog(
+            expectedPin = settings.appPasscode,
+            subtitle = s.verifyToDisableLock,
+            onDismiss = { showVerifyToDisableDialog = false },
+            onVerified = {
+                showVerifyToDisableDialog = false
+                onSetAppLock(false, null)
             }
         )
     }
@@ -314,7 +322,7 @@ fun SettingsScreen(
                     Column {
                         Text("Finance Growth", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
                         Text(
-                            "Version 4.0.0",
+                            "Version 1.0.0",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -329,9 +337,11 @@ fun SettingsScreen(
                     )
                     Text(
                         text = "• Multi-source tracking (Banks, Cash, UPI) & bank-to-bank transfers\n" +
-                            "• Separate Udhaar (Len-Den) tracker with smart due reminders\n" +
-                            "• Multi-month, single-day & custom date-range reports with PDF export\n" +
-                            "• Built-in PIN & Fingerprint lock\n" +
+                            "• Today, Monthly & All-Time summaries with 1-tap privacy hide mode\n" +
+                            "• Separate Udhaar (Len-Den) tracker with smart due reminders & sharing\n" +
+                            "• Multi-month, single-day, date-range filters, month grouping, sorting & PDF export\n" +
+                            "• Long-press multi-select delete with optional source balance update\n" +
+                            "• Built-in PIN & Fingerprint lock with auto-lock on background\n" +
                             "• Zero internet, zero ads, zero SMS or storage permissions — your data stays strictly on your device.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

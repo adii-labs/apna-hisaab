@@ -1,13 +1,15 @@
-# Finance Growth (v4.0)
+# Finance Growth (v1.0.0)
 
 **Finance Growth** is a lightweight, 100% offline, privacy-first Android personal finance and **Udhaar (Len-Den)** manager built with Kotlin, Jetpack Compose (Material 3), Room, and DataStore.
 
 ## Key Features
-- **Bilingual (English & हिन्दी):** Clean first-launch language onboarding, switchable anytime in Settings.
-- **Custom Sources & Transfers:** Add any bank (SBI, BOB, Union Bank, HDFC, ICICI, etc.), Cash, or UPI with custom opening balances and auto-detected badges. Bank-to-bank transfers move balances cleanly without counting as expenses.
-- **Dedicated Udhaar (Len-Den) Tab:** Separate accounting for money lent (`To Receive`) and borrowed (`To Pay`), linked to your sources without inflating Income, Expense, or Monthly Budget. Includes smart due-date alerts (no false alarms on short 2–3 day loans), 1-tap full or partial settlement, and a dedicated Settled History view.
-- **Clean History & Reports:** Filter by **Multi-Month** (pick 1, 2, 3, or any combination of months across years), **Single Day**, **Date Range (`From → To`)**, **Type**, and **Source**, plus Category Expense Breakdown and PDF Report export.
-- **Built-In PIN & Fingerprint Lock:** Thumb-friendly bottom keypad, dynamic PIN dots (never reveals PIN length), verify-on-tick (`✓`), old-PIN verification before changing PIN, and optional Biometric unlock.
+- **Bilingual (English & हिन्दी):** First-launch language onboarding, switchable anytime in Settings (About stays in English).
+- **Home Dashboard:** `Today | This Month | All Time` Income & Expense toggle, 1-tap Eye (`👁`) privacy balance hide mode, custom Sources with 1-tap Source Passbook view, and live Monthly Budget alerts (80% & 100%).
+- **Fast Entries:** Shows live source balances inside dropdowns, 1-tap recent title suggestions, and inline `+` sum support (e.g., `45+120+35`).
+- **Dedicated Udhaar (Len-Den) Tab:** Separate accounting linked to your sources (with an optional toggle to skip balance changes for old/past Udhaar), person search, edit support, WhatsApp/Text reminder sharing, smart due-date alerts, 1-tap full or partial settlement, and Settled History.
+- **Google Files-Style History & Reports:** Month-grouped headers with monthly totals, 4-way sorting (`Newest`, `Oldest`, `Highest ₹`, `Lowest ₹`), **Multi-Month**, **Single Day**, **Date Range (`From → To`)**, **Type**, and **Source** filters, Category Expense Breakdown, and PDF Report export.
+- **Long-Press Multi-Select Delete:** Long-press any transaction or Udhaar to select multiple items, see their live total, and choose via checkbox whether to **also update source balances** or delete from the list only.
+- **Built-In PIN & Fingerprint Lock:** Thumb-friendly bottom keypad, dynamic PIN dots, verify-on-tick (`✓`), old-PIN verification for changing or disabling lock, auto-lock on background, and optional Biometric unlock.
 - **Privacy First:** Zero internet, zero ads, zero SMS or Storage permissions.
 
 ## Build Single APK via GitHub Actions
